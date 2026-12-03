@@ -60,15 +60,28 @@ def test_save_writes_a_dated_export_the_pipeline_picks_up(tmp_path):
     assert (tmp_path / result["saved_as"]).read_text(encoding="utf-8") == _CSV
     assert not list(tmp_path.glob("*.tmp"))
 
-    df, _, path = cli._load_transactions(cli._parse_args([]), tmp_path / "portfolio.xlsx")
-    assert path == str(tmp_path / "activities-export-2026-10-31.csv")
+    df, _, source = cli._load_transactions(cli._parse_args([]), tmp_path / "portfolio.xlsx")
+    assert source == "2 files (newest: activities-export-2026-10-31.csv)"
     assert len(df) == 3
 
 
-def test_same_day_save_replaces_the_earlier_upload(tmp_path):
-    save_portfolio_import(_HEADER, tmp_path, today=date(2026, 10, 31))
-    save_portfolio_import(_CSV, tmp_path, today=date(2026, 10, 31))
-    assert (tmp_path / "activities-export-2026-10-31.csv").read_text(encoding="utf-8") == _CSV
+def test_same_day_save_keeps_the_earlier_upload(tmp_path):
+    first = save_portfolio_import(_CSV, tmp_path, today=date(2026, 10, 31))
+    second = save_portfolio_import(_CSV, tmp_path, today=date(2026, 10, 31))
+    assert first["saved_as"] == "activities-export-2026-10-31.csv"
+    assert second["saved_as"] == "activities-export-2026-10-31-2.csv"
+    assert second["new_rows"] == 0  # identical to what was already saved
+
+
+def test_preview_counts_only_activities_not_already_saved(tmp_path):
+    (tmp_path / "activities-export-2026-01-01.csv").write_text(_CSV, encoding="utf-8")
+    partial = "\n".join([
+        _HEADER,
+        "2024-02-15,2024-02-15,ACC1,TFSA,Dividend,,,ZSP,BMO,CAD,,,,12.5",
+        "2024-05-15,2024-05-15,ACC1,TFSA,Dividend,,,ZSP,BMO,CAD,,,,13.0",
+    ])
+    assert preview_portfolio_import(partial, tmp_path)["new_rows"] == 1
+    assert "new_rows" not in preview_portfolio_import(partial)
 
 
 def test_rejected_upload_writes_nothing(tmp_path):

@@ -32,6 +32,39 @@ def test_normalize_ticker(raw, expected):
     assert normalize_ticker(raw) == expected
 
 
+@pytest.mark.parametrize(
+    "raw,us_listed,expected",
+    [
+        ("EMP.A", False, "EMP-A.TO"),  # TSX share class → Yahoo dash form
+        ("BRK.B", True, "BRK-B"),      # US share class
+        ("CIEN", True, "CIEN"),        # US-listed by FX-tagged trade
+        ("T", False, "T.TO"),
+        ("QSR.TO", True, "QSR.TO"),    # explicit exchange suffix wins
+        ("FIH.U", True, "FIH-U.TO"),   # TSX USD-quoted line stays on the TSX
+    ],
+)
+def test_normalize_ticker_us_listed(raw, us_listed, expected):
+    assert normalize_ticker(raw, us_listed=us_listed) == expected
+
+
+def test_fx_rate_trade_marks_symbol_us_listed_per_security():
+    header = (
+        "effective_date,account_id,account_type,activity_type,activity_sub_type,"
+        "description,symbol,name,currency,quantity,unit_price,commission,net_cash_amount"
+    )
+    csv = "\n".join([
+        header,
+        "2026-11-24,ACC1,Non-registered,Trade,BUY,"
+        "\"T - AT&T Inc.: Bought 0.1 shares, FX Rate: 1.43\",T,AT&T Inc.,CAD,0.1,32.61,0,-3.26",
+        "2026-11-24,ACC1,Non-registered,Trade,BUY,"
+        "T - Telus Corp.: Bought 0.2 shares,T,Telus Corp.,CAD,0.2,15.52,0,-3.10",
+        "2026-11-24,ACC1,Non-registered,Trade,BUY,"
+        "NA - National Bank of Canada: Bought 0.06 shares,NA,National Bank of Canada,CAD,0.06,201.05,0,-12.06",
+    ])
+    df, _ = _read(csv)
+    assert list(df["ticker"]) == ["T", "T.TO", "NA.TO"]
+
+
 # ----- CSV parsing -----
 
 _HEADER = (
@@ -102,12 +135,26 @@ def test_money_movement_eft_negative_is_WITHDRAW():
 
 
 def test_transfer_tf_is_INTERNAL_not_external():
-    csv = _csv("2026-05-06,,ACC1,Non-registered,MoneyMovement,TRANSFER_TF,,,,CAD,-32002.56,,,-32002.56")
-    df, _ = _read(csv)
+    csv = _csv(
+        "2026-05-06,,ACC1,Non-registered,MoneyMovement,TRANSFER_TF,,,,CAD,-32002.56,,,-32002.56",
+        "2026-05-06,,ACC2,Non-registered,MoneyMovement,TRANSFER_TF,,,,CAD,32002.56,,,32002.56",
+    )
+    df, warnings = _read(csv)
+    assert list(df["type"]) == ["INTERNAL", "INTERNAL"]
+    assert list(df["cash_native"]) == [-32002.56, 32002.56]
+    assert list(df["external_flow_native"]) == [0.0, 0.0]
+    assert warnings == []
+
+
+def test_unmatched_transfer_tf_is_treated_as_external_with_warning():
+    # Counterpart account missing from the export: the lone leg is new money.
+    csv = _csv("2026-05-06,,ACC2,Non-registered,MoneyMovement,TRANSFER_TF,,,,CAD,32002.56,,,32002.56")
+    df, warnings = _read(csv)
     row = df.iloc[0]
     assert row["type"] == "INTERNAL"
-    assert row["cash_native"] == -32002.56
-    assert row["external_flow_native"] == 0.0
+    assert row["external_flow_native"] == 32002.56
+    assert len(warnings) == 1
+    assert "Unmatched internal transfer" in warnings[0]
 
 
 def test_fee_row_maps_to_FEE():
@@ -241,3 +288,81 @@ def test_effective_date_replaces_effective_at_in_2026_09_export():
     assert warnings == []
     assert df.iloc[0]["date"] == pd.Timestamp("2026-08-24")
     assert df.iloc[0]["ticker"] == "DOL.TO"
+
+
+# ----- merging overlapping exports -----
+
+def _write(path, *rows, header=_HEADER):
+    path.write_text("\n".join([header, *rows]), encoding="utf-8")
+    return path
+
+
+def test_merge_adds_only_new_rows_from_an_overlapping_partial_export(tmp_path):
+    from portfolio_tracker.io_csv import read_wealthsimple_csvs
+
+    full = _write(
+        tmp_path / "a.csv",
+        "2024-01-04,2024-01-04,ACC1,TFSA,Trade,BUY,LONG,ZSP,BMO,CAD,1,10,0,-10",
+        "2024-01-04,2024-01-04,ACC1,TFSA,Trade,BUY,LONG,ZSP,BMO,CAD,1,10,0,-10",  # genuine repeat
+        "2024-02-15,2024-02-15,ACC1,TFSA,Dividend,,,ZSP,BMO,CAD,,,,1.5",
+    )
+    partial = _write(
+        tmp_path / "b.csv",
+        "2024-02-15,2024-02-15,ACC1,TFSA,Dividend,,,ZSP,BMO,CAD,,,,1.50",  # same, other formatting
+        "2024-03-15,2024-03-15,ACC1,TFSA,Dividend,,,ZSP,BMO,CAD,,,,1.6",
+    )
+    df, _, new_counts = read_wealthsimple_csvs([full, partial])
+    assert new_counts == [3, 1]
+    assert list(df["type"]) == ["BUY", "BUY", "DIV", "DIV"]
+    assert df["cash_native"].sum() == pytest.approx(-20 + 1.5 + 1.6)
+
+
+def test_merge_keeps_repeat_count_consistent_across_files(tmp_path):
+    from portfolio_tracker.io_csv import read_wealthsimple_csvs
+
+    row = "2024-01-04,2024-01-04,ACC1,TFSA,Trade,BUY,LONG,ZSP,BMO,CAD,1,10,0,-10"
+    files = [_write(tmp_path / f"{n}.csv", *[row] * k) for n, k in (("a", 2), ("b", 3), ("c", 3))]
+    df, _, new_counts = read_wealthsimple_csvs(files)
+    assert new_counts == [2, 1, 0]
+    assert len(df) == 3
+
+
+def test_partial_export_inherits_us_listing_from_earlier_trade(tmp_path):
+    from portfolio_tracker.io_csv import read_wealthsimple_csvs
+
+    header = (
+        "effective_date,account_id,account_type,activity_type,activity_sub_type,"
+        "description,symbol,name,currency,quantity,unit_price,commission,net_cash_amount"
+    )
+    older = _write(
+        tmp_path / "a.csv",
+        "2026-11-24,ACC1,Non-registered,Trade,BUY,\"T - AT&T: Bought, FX Rate: 1.43\","
+        "T,AT&T Inc.,CAD,0.1,32.61,0,-3.26",
+        header=header,
+    )
+    newer = _write(
+        tmp_path / "b.csv",
+        "2027-02-01,ACC1,Non-registered,Dividend,,T - AT&T dividend,T,AT&T Inc.,CAD,,,,0.03",
+        header=header,
+    )
+    df, _, _ = read_wealthsimple_csvs([older, newer])
+    assert list(df["ticker"]) == ["T", "T"]
+
+
+def test_merge_accepts_mixed_export_layouts(tmp_path):
+    from portfolio_tracker.io_csv import read_wealthsimple_csvs
+
+    old = _write(tmp_path / "a.csv", "2024-01-04,2024-01-04,ACC1,TFSA,Trade,BUY,LONG,ZSP,BMO,CAD,1,10,0,-10")
+    new_header = (
+        "effective_date,effective_time,account_id,account_name,account_type,activity_type,"
+        "activity_sub_type,description,symbol,name,currency,quantity,unit_price,commission,net_cash_amount"
+    )
+    new = _write(
+        tmp_path / "b.csv",
+        "2024-01-04,10:00,ACC1,TFSA,TFSA,Trade,BUY,ZSP - BMO,ZSP,BMO,CAD,1,10,0,-10",
+        "2024-02-04,10:00,ACC1,TFSA,TFSA,Trade,BUY,ZSP - BMO,ZSP,BMO,CAD,2,11,0,-22",
+        header=new_header,
+    )
+    df, _, new_counts = read_wealthsimple_csvs([old, new])
+    assert new_counts == [1, 1]
+    assert list(df["units"]) == [1.0, 2.0]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+import json
 import os
 from pathlib import Path
 
@@ -71,3 +72,25 @@ def fake_source():
 @pytest.fixture
 def daily_series():
     return _daily_series
+
+
+@pytest.fixture
+def isolated_profile(tmp_path, monkeypatch):
+    """Point the profile at a temp copy and undo in-memory account additions,
+    so tests that add accounts never write to profile.example.json or leak
+    names into other tests."""
+    from budget_dashboard import profile as profile_mod
+    from budget_dashboard import workbook as workbook_mod
+
+    path = tmp_path / "profile.json"
+    path.write_text(json.dumps(profile_mod.DEFAULT_PROFILE), encoding="utf-8")
+    monkeypatch.setenv("FINANCE_PROFILE_PATH", str(path))
+    saved = {field: list(profile_mod.PROFILE[field]) for field in (
+        "asset_accounts", "liability_accounts",
+    )}
+    saved_names = dict(workbook_mod._CANONICAL_NAMES)
+    yield path
+    for field, names in saved.items():
+        profile_mod.PROFILE[field][:] = names
+    workbook_mod._CANONICAL_NAMES.clear()
+    workbook_mod._CANONICAL_NAMES.update(saved_names)

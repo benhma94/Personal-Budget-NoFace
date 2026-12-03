@@ -19,6 +19,7 @@ from portfolio_tracker.cli import (
     _effective_inception_date,
     _first_transaction_date,
     _parse_args,
+    _stale_price_tickers,
     _write_payload_cache,
 )
 
@@ -193,11 +194,90 @@ def test_cache_path_defaults_to_next_to_the_workbook():
     assert _parse_args([]).cache_path is None
 
 
-def test_transactions_csv_is_found_next_to_the_workbook(tmp_path, monkeypatch):
+def test_transactions_csvs_next_to_the_workbook_are_merged_oldest_first(tmp_path, monkeypatch):
+    from portfolio_tracker import cli
+
+    for name in ("2026-02-01-2", "2026-01-01", "2026-02-01"):
+        (tmp_path / f"activities-export-{name}.csv").write_text("", encoding="utf-8")
+    seen = []
+
+    def fake_merge(paths):
+        seen.extend(p.name for p in paths)
+        return "df", [], [0] * len(paths)
+
+    monkeypatch.setattr(cli, "read_wealthsimple_csvs", fake_merge)
+    _, _, source = cli._load_transactions(_parse_args([]), tmp_path / "portfolio.xlsx")
+    assert seen == [
+        "activities-export-2026-01-01.csv",
+        "activities-export-2026-02-01.csv",
+        "activities-export-2026-02-01-2.csv",
+    ]
+    assert source == "3 files (newest: activities-export-2026-02-01-2.csv)"
+
+
+def test_transactions_csv_flag_reads_only_that_file(tmp_path, monkeypatch):
     from portfolio_tracker import cli
 
     (tmp_path / "activities-export-2026-01-01.csv").write_text("", encoding="utf-8")
-    (tmp_path / "activities-export-2026-02-01.csv").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "read_wealthsimple_csv", lambda path: ("df", []))
-    _, _, path = cli._load_transactions(_parse_args([]), tmp_path / "portfolio.xlsx")
-    assert path == str(tmp_path / "activities-export-2026-02-01.csv")
+    args = _parse_args(["--transactions-csv", "other.csv"])
+    assert cli._load_transactions(args, tmp_path / "portfolio.xlsx") == ("df", [], "other.csv")
+
+
+def test_stale_price_tickers_flags_closes_older_than_three_days():
+    prices = pd.DataFrame(
+        {"FRESH": [1.0, 2.0], "STALE": [1.0, None], "EMPTY": [None, None]},
+        index=pd.to_datetime(["2026-11-13", "2026-11-20"]),
+    )
+    assert _stale_price_tickers(prices, date(2026, 11, 20)) == ["EMPTY", "STALE"]
+    # A Friday close is still fresh for a Monday run.
+    assert _stale_price_tickers(prices[["STALE"]], date(2026, 11, 16)) == []
+    assert _stale_price_tickers(pd.DataFrame(), date(2026, 11, 20)) == []
+
+
+def test_classify_tickers_fetches_history_once_and_drops_stale_or_missing():
+    from portfolio_tracker.cli import _classify_tickers
+    from tests.conftest import FakeDataSource
+
+    index = pd.date_range("2026-01-01", "2026-03-01", freq="D")
+    calls = []
+
+    class _Counting(FakeDataSource):
+        def get_prices(self, tickers, start, end):
+            calls.append(list(tickers))
+            return super().get_prices([t for t in tickers if t in self.prices], start, end)
+
+    source = _Counting(
+        prices={
+            "AAA": pd.Series(1.0, index=index),
+            "OLD": pd.Series(1.0, index=index[:10]),  # no close in the last 14 days
+        },
+        classifications={"AAA": {"currency": "CAD"}, "OLD": {"currency": "CAD"}},
+    )
+    overrides = {"OVR": {"currency": "USD"}}
+    priceable, unpriceable, currencies, prices = _classify_tickers(
+        ["AAA", "OLD", "MISSING", "OVR"], source, overrides, date(2026, 1, 1), date(2026, 3, 1)
+    )
+    assert calls == [["AAA", "OLD", "MISSING"]]
+    assert priceable == ["AAA"]
+    assert unpriceable == ["OLD", "MISSING"]
+    assert currencies == {"OVR": "USD", "AAA": "CAD"}
+    assert list(prices.columns) == ["AAA"]
+
+
+def test_classify_tickers_drops_a_ticker_whose_currency_has_no_fx(capsys):
+    from portfolio_tracker.cli import _classify_tickers
+    from tests.conftest import FakeDataSource
+
+    index = pd.date_range("2026-01-01", "2026-03-01", freq="D")
+    source = FakeDataSource(
+        prices={"AAA": pd.Series(1.0, index=index), "BBB": pd.Series(2.0, index=index)},
+        classifications={"AAA": {"currency": "USD"}, "BBB": {"currency": "COP"}},
+        fx={"USDCAD": pd.Series(1.4, index=index)},
+    )
+    priceable, unpriceable, currencies, _ = _classify_tickers(
+        ["AAA", "BBB"], source, {}, date(2026, 1, 1), date(2026, 3, 1)
+    )
+    assert priceable == ["AAA"]
+    assert unpriceable == ["BBB"]
+    assert "No FX rate for COP" in capsys.readouterr().out

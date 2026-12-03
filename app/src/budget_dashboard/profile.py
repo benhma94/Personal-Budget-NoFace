@@ -17,16 +17,23 @@ def _names(value: Any, field: str) -> tuple[str, ...]:
         not isinstance(name, str) or not name.strip() for name in value
     ):
         raise ValueError(f"Profile {field} must be a nonempty list of names")
-    names = tuple(value)
+    # A list, not a tuple: add_account() appends in place so every module that
+    # imported these names sees a new account without a restart.
+    names = list(value)
     if len({name.casefold() for name in names}) != len(names):
         raise ValueError(f"Profile {field} contains duplicate names")
     return names
 
 
+def profile_path(path: str | Path | None = None) -> Path:
+    """Where the local profile lives (or would be created)."""
+    return Path(path or os.environ.get("FINANCE_PROFILE_PATH") or "data/profile.json")
+
+
 def load_profile(path: str | Path | None = None) -> dict[str, Any]:
     """Load local overrides; a missing default path uses synthetic examples."""
     explicit = path is not None or bool(os.environ.get("FINANCE_PROFILE_PATH"))
-    source = Path(path or os.environ.get("FINANCE_PROFILE_PATH") or "data/profile.json")
+    source = profile_path(path)
     if source.is_file():
         overrides = json.loads(source.read_text(encoding="utf-8"))
         if not isinstance(overrides, dict):
@@ -78,6 +85,42 @@ def load_profile(path: str | Path | None = None) -> dict[str, Any]:
             raise ValueError(f"Profile month_close.{kind}.category is not a category")
 
     return {**groups, "category_aliases": aliases, "month_close": close}
+
+
+_ACCOUNT_FIELDS = {"asset": "asset_accounts", "liability": "liability_accounts"}
+_NAME_FIELDS = (
+    "income_categories", "expense_categories", "asset_accounts", "liability_accounts",
+)
+
+
+def add_account(
+    name: str,
+    kind: str,
+    *,
+    path: str | Path | None = None,
+    profile: dict[str, Any] | None = None,
+) -> None:
+    """Add an asset or liability account to the local profile file and to the
+    loaded `profile` (PROFILE by default), creating the file if needed."""
+    profile = PROFILE if profile is None else profile
+    name = name.strip()
+    if not name:
+        raise ValueError("Account name is required")
+    field = _ACCOUNT_FIELDS.get(kind)
+    if field is None:
+        raise ValueError("Account type must be asset or liability")
+    taken = {n.casefold() for f in _NAME_FIELDS for n in profile[f]} | {"investment income"}
+    if name.casefold() in taken:
+        raise ValueError(f"{name!r} is already an account or category")
+
+    source = profile_path(path)
+    overrides = json.loads(source.read_text(encoding="utf-8")) if source.is_file() else {}
+    overrides[field] = [*profile[field], name]
+    source.parent.mkdir(parents=True, exist_ok=True)
+    tmp = source.with_name(source.name + ".tmp")
+    tmp.write_text(json.dumps(overrides, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, source)
+    profile[field].append(name)
 
 
 PROFILE = load_profile()

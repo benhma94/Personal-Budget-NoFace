@@ -7,12 +7,17 @@ server.
 """
 from __future__ import annotations
 
+import json
 import math
+import shutil
 import uuid
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+
+from budget_dashboard import profile as profile_mod
+from budget_dashboard.workbook import register_account
 
 from . import csv_import
 from . import rules as rules_mod
@@ -23,7 +28,7 @@ from .aggregate import build_posting_lines
 from .month_close import build_preview as build_month_close_preview
 from .month_close import stage_adjustments
 from .store import Store
-from .xlsx_append import JournalLine, append_journal_rows
+from .xlsx_append import JournalLine, append_journal_rows, append_ledger_account
 from .xlsx_append import update_journal_row as _write_updated_row
 
 # Journal rows 1-2 are headers; data starts at row 3 (as budget_dashboard reads it).
@@ -58,17 +63,61 @@ class JournalApp:
         names = read_ledger_accounts(self.workbook_path)
         return {"accounts": names, "kinds": {name: account_kind(name) for name in names}}
 
+    def add_account(self, name: Any, kind: Any, opening_balance: Any = 0) -> dict[str, Any]:
+        """Add an asset or liability account: a new Ledger row (name + opening
+        balance) plus its entry in the local profile, which decides how the
+        Report and Budget tabs treat it. The workbook is restored if the
+        profile can't be updated, so the two never disagree."""
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError("Account name is required")
+        if kind not in ("asset", "liability"):
+            raise ValueError("Account type must be asset or liability")
+        try:
+            balance = float(opening_balance if opening_balance not in (None, "") else 0)
+        except (TypeError, ValueError):
+            raise ValueError("Opening balance must be a number") from None
+        if not math.isfinite(balance):
+            raise ValueError("Opening balance must be a number")
+        # Check the profile first so a name clash fails before the workbook is touched.
+        taken = {
+            n.casefold()
+            for field in ("income_categories", "expense_categories", "asset_accounts", "liability_accounts")
+            for n in profile_mod.PROFILE[field]
+        }
+        if name.casefold() in taken:
+            raise ValueError(f"{name!r} is already an account or category")
+
+        backup_path = append_ledger_account(self.workbook_path, name, balance)
+        try:
+            profile_mod.add_account(name, kind)
+        except Exception:
+            shutil.copy2(backup_path, self.workbook_path)
+            raise
+        register_account(name)
+        return self.accounts()
+
     # ------------------------------------------------------------------
     # import
     # ------------------------------------------------------------------
 
-    def sniff(self, text: str) -> dict[str, Any]:
+    def sniff(self, text: str, filename: str | None = None) -> dict[str, Any]:
         """Identify a CSV's layout: headers, signature, remembered mapping
         (if any), and a best-effort date column/format guess for brand-new
-        layouts (skipped once a mapping is already known)."""
+        layouts (skipped once a mapping is already known).
+
+        When the exact header signature is unknown, a saved layout that still
+        fits (see `_match_changed_layout`) is returned as `known_source` with
+        `matched_from` set to its old signature, so the caller can register
+        the new signature against it."""
         headers = csv_import.sniff_headers(text)
         signature = csv_import.header_signature(headers) if headers else None
         source = self.store.get_source(signature) if signature else None
+        matched_from = None
+        if headers and not source:
+            source = self._match_changed_layout(headers, csv_import.filename_stem(filename))
+            if source:
+                matched_from = source["header_signature"]
         guessed_date_col = None
         guessed_date_format = None
         if headers and not source:
@@ -79,9 +128,44 @@ class JournalApp:
             "headers": headers,
             "header_signature": signature,
             "known_source": source,
+            "matched_from": matched_from,
             "guessed_date_col": guessed_date_col,
             "guessed_date_format": guessed_date_format,
         }
+
+    # Header overlap (Jaccard) needed to accept a changed layout whose
+    # filename family does not match.
+    _MIN_HEADER_OVERLAP = 0.6
+
+    def _match_changed_layout(self, headers: list[str], stem: str | None) -> dict[str, Any] | None:
+        """A saved layout that still fits `headers` after the bank changed
+        its columns, or None if no single layout clearly does.
+
+        A candidate must have every column its mapping uses. Candidates are
+        ranked by (filename family matches, header overlap); the winner needs
+        a filename match or enough overlap, and must not tie with a candidate
+        that would import differently (another account or mapping). Filename
+        alone is not enough: e.g. two Simplii accounts both export SIMPLII.csv.
+        """
+        header_set = set(headers)
+        scored = []
+        for source in self.store.list_sources():
+            if not csv_import.mapping_columns(source["mapping"]) <= header_set:
+                continue
+            stem_match = bool(stem) and source.get("filename_stem") == stem
+            stored = set(source.get("headers") or [])
+            overlap = len(stored & header_set) / len(stored | header_set) if stored else 0.0
+            if stem_match or overlap >= self._MIN_HEADER_OVERLAP:
+                scored.append(((stem_match, overlap), source))
+        if not scored:
+            return None
+        best_score = max(score for score, _ in scored)
+        best = [source for score, source in scored if score == best_score]
+        effect = {
+            (s["default_account"], json.dumps(s["mapping"], sort_keys=True), s["date_format"])
+            for s in best
+        }
+        return best[0] if len(effect) == 1 else None
 
     def preview_dates(self, text: str, date_col: str, date_format: str, sample_size: int = 5) -> dict[str, Any]:
         """Show how `date_format` parses a few real values from `date_col`,
@@ -97,10 +181,15 @@ class JournalApp:
         default_account: str,
         mapping: dict[str, Any],
         date_format: str,
+        headers: list[str] | None = None,
+        filename: str | None = None,
     ) -> None:
         # Validate the mapping shape early so a bad UI payload fails loudly, not on next import.
         csv_import.ColumnMapping(**mapping)
-        self.store.save_source(header_signature, label, default_account, mapping, date_format)
+        self.store.save_source(
+            header_signature, label, default_account, mapping, date_format,
+            headers=headers, filename_stem=csv_import.filename_stem(filename),
+        )
 
     def import_csv(
         self,

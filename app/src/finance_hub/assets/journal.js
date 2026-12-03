@@ -175,9 +175,20 @@ function wireImport(){
 async function handleFile(file){
   const text=await file.text();
   try{
-    const sniff=await api('POST','/api/import/sniff',{text});
+    const sniff=await api('POST','/api/import/sniff',{text,filename:file.name});
     if(sniff.known_source){
-      const ok=await commitImport(text,{header_signature:sniff.header_signature},{filename:file.name,sniff});
+      const src=sniff.known_source;
+      let note='';
+      // The bank changed its columns but a saved layout still fits: register
+      // this header set against it so the next import matches exactly.
+      if(sniff.matched_from){
+        await api('POST','/api/import/mapping',{
+          header_signature:sniff.header_signature, label:src.label, default_account:src.default_account,
+          mapping:src.mapping, date_format:src.date_format, headers:sniff.headers, filename:file.name,
+        });
+        note=`Recognised as ${src.label} → ${src.default_account} (columns changed). `;
+      }
+      const ok=await commitImport(text,{header_signature:sniff.header_signature},{filename:file.name,sniff,note});
       // A saved-but-broken mapping (e.g. an unparseable date_format) would
       // otherwise fail forever with no way back to the form. Reopen it.
       if(!ok)showMappingForm(file.name,text,sniff,sniff.known_source);
@@ -271,6 +282,7 @@ function showMappingForm(filename,text,sniff,existing){
     try{
       await api('POST','/api/import/mapping',{
         header_signature:sniff.header_signature, label, default_account:account, mapping:newMapping, date_format:dateFormat,
+        headers:sniff.headers, filename,
       });
       $('#mapping-area').innerHTML='';
       const ok=await commitImport(text,{header_signature:sniff.header_signature},{filename,sniff});
@@ -295,7 +307,7 @@ async function commitImport(text,ref,meta){
       fingerprints, filename:meta.filename, text, sniff:meta.sniff,
     });
     await loadTransactions();
-    toast(`Imported ${result.new} new transaction(s)`,true);
+    toast(`${meta.note||''}Imported ${result.new} new transaction(s)`,true);
     render();
     return true;
   }catch(e){toast(e.message,false);return false}
@@ -338,7 +350,7 @@ async function handlePortfolioFile(file){
   $('#pi-area').innerHTML=`
     <div class="panel" style="margin-top:14px;background:var(--panel2)">
       <h2>Wealthsimple activities export — ${esc(file.name)}</h2>
-      <div>${s.rows} activities${s.rows?` from ${esc(s.first_date)} to ${esc(s.last_date)}`:''}</div>
+      <div>${s.rows} activities${s.rows?` from ${esc(s.first_date)} to ${esc(s.last_date)}`:''}${s.new_rows!=null?` — <b>${s.new_rows} new</b> since earlier imports`:''}</div>
       <div class="hint">${types}</div>
       ${s.skipped?`<div class="hint">${s.skipped} row${s.skipped===1?'':'s'} skipped:</div>
         <ul class="hint">${s.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}${s.skipped>s.warnings.length?'<li>…</li>':''}</ul>`:''}
@@ -350,7 +362,7 @@ async function handlePortfolioFile(file){
     try{
       const result=await api('POST','/api/portfolio/import',{text});
       State.importLog.unshift({
-        summary:`Portfolio: saved ${result.rows} activities as ${result.saved_as} — press Refresh on the Portfolio tab`,
+        summary:`Portfolio: saved ${result.saved_as} (${result.new_rows ?? result.rows} new of ${result.rows} activities) — press Refresh on the Portfolio tab`,
         fingerprints:[], filename:file.name, portfolio:true,
       });
       toast(`Saved ${result.saved_as}`,true);
@@ -965,6 +977,46 @@ function wireRules(){
   }));
 }
 
+// --------------------------------------------------------------- Accounts --
+const KIND_LABELS={asset:'Asset',liability:'Liability',income:'Income',expense:'Expense',other:'Other'};
+
+function renderAccounts(){
+  return `
+  <div class="panel">
+    <h2>Add an account</h2>
+    <div class="row">
+      <input type="text" id="ac-name" placeholder="Account name, e.g. High-Interest Savings">
+      <select id="ac-kind"><option value="asset">Asset</option><option value="liability">Liability</option></select>
+      <input type="number" id="ac-balance" step="0.01" value="0" title="Opening balance" placeholder="Opening balance">
+      <button class="primary" id="ac-add">Add account</button>
+    </div>
+    <div class="hint">Adds a row to the workbook's Ledger sheet and to your profile, so the account shows in the account lists and on the Report balance sheet. Close the workbook in Excel first.</div>
+  </div>
+  <div class="panel table-wrap">
+    <h2>Accounts and categories (${State.accounts.length})</h2>
+    <table><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody>
+      ${State.accounts.map(a=>`<tr><td>${esc(a)}</td><td>${esc(KIND_LABELS[State.kinds[a]]||'Other')}</td></tr>`).join('')}
+    </tbody></table>
+  </div>`;
+}
+
+function wireAccounts(){
+  $('#ac-add').addEventListener('click',async()=>{
+    const name=$('#ac-name').value.trim(), kind=$('#ac-kind').value;
+    const opening_balance=Number($('#ac-balance').value||0);
+    if(!name){toast('Account name is required',false);return}
+    if(!Number.isFinite(opening_balance)){toast('Opening balance must be a number',false);return}
+    const btn=$('#ac-add'); btn.disabled=true;
+    try{
+      const data=await api('POST','/api/accounts',{name,kind,opening_balance});
+      State.accounts=data.accounts; State.kinds=data.kinds;
+      $('#workbook-status').textContent=`${State.accounts.length} accounts loaded from Ledger`;
+      toast(`Added ${name}`,true);
+      render();
+    }catch(e){toast(e.message,false); btn.disabled=false}
+  });
+}
+
 // ------------------------------------------------------------------- Tabs --
 async function render(){
   $$('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===State.tab));
@@ -976,6 +1028,7 @@ async function render(){
   else if(State.tab==='close'){view.innerHTML=renderClose();wireClose()}
   else if(State.tab==='post'){view.innerHTML=renderPost();await wirePost()}
   else if(State.tab==='rules'){view.innerHTML=renderRules();wireRules()}
+  else if(State.tab==='accounts'){view.innerHTML=renderAccounts();wireAccounts()}
   view.insertAdjacentHTML('beforeend',accountDatalist());
   restoreViewPosition(pos);
   lastRenderedTab=State.tab;

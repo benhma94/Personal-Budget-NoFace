@@ -4,14 +4,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
 
 from portfolio_tracker.config import read_config
-from portfolio_tracker.data.cache import Cache
-from portfolio_tracker.data.lseg import IdentifierMap, LSEGDataSource, ProviderChain
+from portfolio_tracker.data.cache import MAX_TRAILING_GAP_DAYS, Cache
+from portfolio_tracker.data.lseg import IdentifierMap, LSEGDataSource, MissingPrices, ProviderChain
 from portfolio_tracker.data.yahoo import YahooDataSource
 from portfolio_tracker.exposure import (
     allocation_matched_benchmark_blend,
@@ -19,7 +20,7 @@ from portfolio_tracker.exposure import (
     compute_exposure,
 )
 from portfolio_tracker.fx import convert_prices_to_cad, fx_series_to_cad
-from portfolio_tracker.io_csv import read_wealthsimple_csv
+from portfolio_tracker.io_csv import export_files, read_wealthsimple_csv, read_wealthsimple_csvs
 from portfolio_tracker.io_excel import (
     ReportTables,
     read_instrument_map,
@@ -54,6 +55,18 @@ _HORIZONS = [
 ]
 
 
+class _StageTimer:
+    """Prints how long each pipeline stage took, for the refresh log."""
+
+    def __init__(self):
+        self._start = self._last = time.perf_counter()
+
+    def lap(self, stage: str) -> None:
+        now = time.perf_counter()
+        print(f"  [{now - self._last:6.1f}s] {stage} (total {now - self._start:.1f}s)")
+        self._last = now
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:]) if argv is None else list(argv)
     return _run_main(argv)
@@ -66,6 +79,7 @@ def _run_main(argv: list[str]) -> int:
         print(f"Workbook not found: {workbook_path}", file=sys.stderr)
         return 1
 
+    timer = _StageTimer()
     cfg = read_config(workbook_path)
     price_overrides = read_price_overrides(workbook_path)
     identifiers = IdentifierMap(read_instrument_map(workbook_path))
@@ -103,15 +117,17 @@ def _run_main(argv: list[str]) -> int:
     cash_bal = daily_cash_balance_cad(transactions, start, as_of, fx_callables)
 
     tickers_held = list(units.columns)
+    timer.lap("transactions and FX")
     print(f"Tickers held: {len(tickers_held)}")
 
-    priceable_tickers, unpriceable, ticker_currencies = _classify_tickers(
-        tickers_held, source, price_overrides
+    priceable_tickers, unpriceable, ticker_currencies, prices_native = _classify_tickers(
+        tickers_held, source, price_overrides, start, as_of
     )
+    timer.lap("prices and classifications")
 
-    prices_native = (
-        source.get_prices(priceable_tickers, start, as_of) if priceable_tickers else pd.DataFrame()
-    )
+    stale_prices = _stale_price_tickers(prices_native, as_of)
+    if stale_prices:
+        print(f"  Latest provider close is more than {MAX_TRAILING_GAP_DAYS} days old for: {stale_prices}")
     if not prices_native.empty:
         prices_native = prices_native.reindex(units.index).ffill()
         prices_cad = convert_prices_to_cad(prices_native, ticker_currencies, source)
@@ -153,6 +169,7 @@ def _run_main(argv: list[str]) -> int:
 
     positions_table = _build_positions_table(units, prices_native, prices_cad, ticker_currencies, current_value)
     geo, sec, ac = _build_exposure_tables(units, prices_cad, float(cash_bal.iloc[-1]), source)
+    timer.lap("returns, benchmark and exposure")
 
     tables = ReportTables(
         positions=positions_table,
@@ -164,10 +181,12 @@ def _run_main(argv: list[str]) -> int:
         meta=_build_meta(
             as_of, cfg, benchmark_blend, start, first_transaction_date, prices_native,
             txn_source, txn_warnings, still_unpriceable, sorted(interpolated_prices.columns), source,
+            stale_prices,
         ),
     )
     write_reports(workbook_path, tables)
     print(f"Wrote reports to {workbook_path}")
+    timer.lap("workbook reports")
 
     acb_data = compute_acb(transactions, fx_callables)
     account_positions = _build_account_positions_table(
@@ -188,6 +207,7 @@ def _run_main(argv: list[str]) -> int:
     payload_path = Path(args.payload_out)
     _write_payload_cache(payload, payload_path)
     print(f"Dashboard payload cached -> {payload_path}")
+    timer.lap("dashboard payload")
 
     source.close()
     if cache:
@@ -231,11 +251,12 @@ def _load_transactions(args, workbook_path):
         df, w = read_wealthsimple_csv(args.transactions_csv)
         return df, w, args.transactions_csv
 
-    candidates = sorted(str(p) for p in Path(workbook_path).parent.glob("activities-export-*.csv"))
+    candidates = export_files(Path(workbook_path).parent)
     if candidates:
-        path = candidates[-1]
-        df, w = read_wealthsimple_csv(path)
-        return df, w, path
+        df, w, new_counts = read_wealthsimple_csvs(candidates)
+        for path, added in zip(candidates, new_counts):
+            print(f"  {path.name}: {added} new activities")
+        return df, w, f"{len(candidates)} files (newest: {candidates[-1].name})"
 
     raise FileNotFoundError(
         "No transactions CSV found. Place an activities-export-*.csv in "
@@ -260,32 +281,83 @@ def _effective_inception_date(
     return max(configured_inception, first_transaction_date)
 
 
-def _classify_tickers(tickers, source, price_overrides):
-    """Return (priceable_via_provider_chain, unpriceable, currency_map).
-
-    Tickers in the override sheet are not fetched (override wins).
-    Tickers neither provider can price are excluded with a warning.
-    """
-    priceable = []
-    unpriceable = []
-    currencies = {}
-    probe_end = date.today()
-    probe_start = probe_end - timedelta(days=14)
-    for t in tickers:
-        if t in price_overrides:
-            currencies[t] = price_overrides[t]["currency"]
-            continue
-        try:
-            df = source.get_prices([t], probe_start, probe_end)
-            if df.empty or df[t].dropna().empty:
-                unpriceable.append(t)
+def _fetch_all_prices(tickers, source, start, end):
+    """Fetch every ticker's history in one batched call, keeping what was found."""
+    if not tickers:
+        return pd.DataFrame()
+    try:
+        return source.get_prices(tickers, start, end)
+    except MissingPrices as exc:
+        return exc.found
+    except Exception:
+        # One bad ticker shouldn't sink the batch; fall back to one at a time.
+        found = {}
+        for t in tickers:
+            try:
+                found[t] = source.get_prices([t], start, end)[t]
+            except Exception:
                 continue
-            cls = source.get_classification(t)
-            currencies[t] = cls.get("currency") or "USD"
-            priceable.append(t)
+        return pd.DataFrame(found)
+
+
+def _classify_tickers(tickers, source, price_overrides, start, end, probe_days=14):
+    """Return (priceable_via_provider_chain, unpriceable, currency_map, prices_native).
+
+    Tickers in the override sheet are not fetched (override wins). A ticker
+    is priceable when a provider has a close within `probe_days` of `end`;
+    the rest are excluded with a warning. The full [start, end] history is
+    fetched once here and returned so it isn't downloaded twice.
+    """
+    currencies = {t: price_overrides[t]["currency"] for t in tickers if t in price_overrides}
+    candidates = [t for t in tickers if t not in price_overrides]
+    prices = _fetch_all_prices(candidates, source, start, end)
+
+    probe_start = pd.Timestamp(end - timedelta(days=probe_days))
+    has_recent = [
+        t for t in candidates
+        if t in prices.columns and not prices[t].loc[prices.index >= probe_start].dropna().empty
+    ]
+    prefetch = getattr(source, "prefetch_classifications", None)
+    if prefetch:
+        prefetch(has_recent)
+    # The currency must come from whichever provider supplied the price.
+    price_currency = getattr(source, "price_currency", None) or (
+        lambda t: source.get_classification(t).get("currency") or "USD"
+    )
+
+    priceable = []
+    fx_ok: dict[str, bool] = {"CAD": True}
+    for t in has_recent:
+        try:
+            ccy = price_currency(t)
         except Exception:
-            unpriceable.append(t)
-    return priceable, unpriceable, currencies
+            continue
+        if ccy not in fx_ok:
+            try:
+                fx_ok[ccy] = not source.get_fx(ccy, "CAD", start, end).empty
+            except Exception:
+                fx_ok[ccy] = False
+        if not fx_ok[ccy]:
+            print(f"  No FX rate for {ccy}; treating {t} as unpriceable")
+            continue
+        currencies[t] = ccy
+        priceable.append(t)
+    unpriceable = [t for t in candidates if t not in priceable]
+    prices = prices[priceable] if priceable else pd.DataFrame()
+    return priceable, unpriceable, currencies, prices
+
+
+def _stale_price_tickers(prices_native, as_of, max_gap_days=MAX_TRAILING_GAP_DAYS):
+    """Tickers whose last real (pre-forward-fill) close is too old for ``as_of``."""
+    if prices_native.empty:
+        return []
+    cutoff = pd.Timestamp(as_of - timedelta(days=max_gap_days))
+    stale = []
+    for ticker in prices_native.columns:
+        last = prices_native[ticker].last_valid_index()
+        if last is None or pd.Timestamp(last) < cutoff:
+            stale.append(ticker)
+    return sorted(stale)
 
 
 def _apply_price_overrides(prices_cad, index, price_overrides):
@@ -781,6 +853,7 @@ def _build_meta(
     unpriceable,
     interpolated_tickers,
     source,
+    stale_prices=(),
 ):
     last_data_date = prices_native.index.max() if not prices_native.empty else None
     provider_warnings = list(source.warnings) + list(getattr(source.primary, "warnings", []))
@@ -803,6 +876,7 @@ def _build_meta(
         "transactions_source": txn_source,
         "transactions_warnings_count": len(txn_warnings),
         "skipped_unidentifiable": ", ".join(sorted(unpriceable)) if unpriceable else "(none)",
+        "stale_prices": ", ".join(stale_prices) if stale_prices else "(none)",
         "interpolated_from_transactions": ", ".join(interpolated_tickers) if interpolated_tickers else "(none)",
         "market_data_policy": "lseg primary; yahoo per-instrument fallback",
         "provider_provenance": "; ".join(f"{k}={v}" for k, v in sorted(source.provenance.items())),

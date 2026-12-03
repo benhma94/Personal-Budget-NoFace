@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.11 — 2026-12-03
+
+Version 0.1.10 → 0.1.11.
+
+- feat: add functionality to create new asset and liability accounts from the dashboard
+- feat: enhance CSV import handling for layout changes and filename recognition
+- feat: add handling for unmatched internal transfers in Wealthsimple CSV importer
+- feat: implement manual price overrides for portfolio holdings
+- fix: reduce artifact retention days from 30 to 1
+- feat: cache provider misses so failed price lookups are not retried every refresh
+- feat: batch LSEG data requests and improve currency handling
+- fix: left-align account names in Report → Balance sheet for readability on narrow screens
+
+Drafted from commit messages by the publish workflow.
+
 ## 0.1.10 — 2026-11-09
 
 Version 0.1.9 → 0.1.10.

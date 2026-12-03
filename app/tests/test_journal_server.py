@@ -379,6 +379,66 @@ def test_get_accounts(running_server):
     assert data["kinds"]["Food"] == "expense"
 
 
+def test_add_account_via_http(running_server, isolated_profile):
+    base_url, journal_app = running_server
+    status, data = _request(base_url, "POST", "/api/accounts", {
+        "name": "Travel Savings", "kind": "asset", "opening_balance": 250,
+    })
+    assert status == 200
+    assert data["accounts"][-1] == "Travel Savings"
+    assert data["kinds"]["Travel Savings"] == "asset"
+
+    saved = json.loads(isolated_profile.read_text(encoding="utf-8"))
+    assert saved["asset_accounts"][-1] == "Travel Savings"
+    status, data = _request(base_url, "GET", "/api/accounts")
+    assert data["kinds"]["Travel Savings"] == "asset"
+
+    # The new account can be posted to straight away.
+    status, _ = _request(base_url, "POST", "/api/journal/manual", {"lines": [{
+        "posting_date": "2026-09-01", "debit": "Travel Savings", "credit": "Cash",
+        "amount": 10, "note": "Transfer",
+    }]})
+    assert status == 200
+
+
+@pytest.mark.parametrize("body", [
+    {"name": "cash", "kind": "asset"},
+    {"name": "Food", "kind": "liability"},
+    {"name": "", "kind": "asset"},
+    {"name": "Thing", "kind": "expense"},
+    {"name": "Thing", "kind": "asset", "opening_balance": "abc"},
+])
+def test_add_account_rejects_bad_input_without_writing(running_server, isolated_profile, body):
+    base_url, journal_app = running_server
+    workbook_before = journal_app.workbook_path.read_bytes()
+    profile_before = isolated_profile.read_text(encoding="utf-8")
+
+    status, data = _request(base_url, "POST", "/api/accounts", body)
+
+    assert status == 400, data
+    assert journal_app.workbook_path.read_bytes() == workbook_before
+    assert isolated_profile.read_text(encoding="utf-8") == profile_before
+
+
+def test_add_account_restores_workbook_when_profile_write_fails(
+    running_server, isolated_profile, monkeypatch
+):
+    from budget_dashboard import profile as profile_mod
+
+    base_url, journal_app = running_server
+    workbook_before = journal_app.workbook_path.read_bytes()
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(profile_mod, "add_account", fail)
+    status, _ = _request(base_url, "POST", "/api/accounts", {"name": "Travel Savings", "kind": "asset"})
+
+    assert status == 500
+    assert journal_app.workbook_path.read_bytes() == workbook_before
+    assert "Travel Savings" not in journal_app.accounts()["accounts"]
+
+
 def test_heartbeat(running_server):
     base_url, _ = running_server
     status, data = _request(base_url, "POST", "/api/heartbeat", {})
@@ -436,16 +496,24 @@ def test_budget_caches_are_invalidated_after_post_and_successful_correction(tmp_
 def test_import_flow_via_http(running_server):
     base_url, _ = running_server
     csv_text = "Date,Description,Amount\n2026-08-01,EXAMPLE MARKET #1042,-41.20\n"
-    status, sniff = _request(base_url, "POST", "/api/import/sniff", {"text": csv_text})
+    status, sniff = _request(base_url, "POST", "/api/import/sniff", {"text": csv_text, "filename": "bank-2026-08-01.csv"})
     assert status == 200
     assert sniff["known_source"] is None
+    assert sniff["matched_from"] is None
 
     status, _ = _request(base_url, "POST", "/api/import/mapping", {
         "header_signature": sniff["header_signature"], "label": "test", "default_account": "Rewards Card",
         "mapping": {"date_col": "Date", "desc_col": "Description", "amount_col": "Amount"},
-        "date_format": "%Y-%m-%d",
+        "date_format": "%Y-%m-%d", "headers": sniff["headers"], "filename": "bank-2026-08-01.csv",
     })
     assert status == 200
+
+    # Same bank, one extra column: recognised from the saved layout.
+    status, changed = _request(base_url, "POST", "/api/import/sniff", {
+        "text": "Date,Description,Amount,Balance\n", "filename": "bank-2026-09-01.csv",
+    })
+    assert status == 200
+    assert changed["matched_from"] == sniff["header_signature"]
 
     status, result = _request(base_url, "POST", "/api/import/commit", {
         "text": csv_text, "header_signature": sniff["header_signature"],

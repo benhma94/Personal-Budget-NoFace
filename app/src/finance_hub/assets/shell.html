@@ -250,9 +250,15 @@
         <div class="section-title">Holdings</div>
         <div class="holdings-controls">
           <div class="holdings-summary" id="holdings-summary"></div>
+          <button type="button" class="overrides-toggle" id="pf-overrides-toggle">Manual prices</button>
           <label>Account<select id="account-filter"><option value="">All accounts</option></select></label>
+          <label>Show<select id="holdings-page-size" class="page-size">
+            <option value="20">20</option><option value="50">50</option>
+            <option value="100">100</option><option value="all">All</option>
+          </select></label>
         </div>
       </div>
+      <div class="overrides-panel" id="pf-overrides" hidden></div>
       <table id="holdings-table">
         <thead><tr>
           <th data-col="ticker">Ticker</th>
@@ -267,6 +273,11 @@
         </tr></thead>
         <tbody id="holdings-body"></tbody>
       </table>
+      <div class="holdings-pager" id="holdings-pager" hidden>
+        <button type="button" class="range-button" id="holdings-prev">‹ Prev</button>
+        <span id="holdings-page-info"></span>
+        <button type="button" class="range-button" id="holdings-next">Next ›</button>
+      </div>
     </div>
   </div>
 </section>
@@ -403,6 +414,7 @@
         <button data-tab="close">Close</button>
         <button data-tab="post">Post</button>
         <button data-tab="rules">Rules</button>
+        <button data-tab="accounts">Accounts</button>
       </nav>
     </div>
     <div id="view"></div>

@@ -22,6 +22,7 @@ from journal_entry.xlsx_append import (
     VerificationError,
     WorkbookLockedError,
     append_journal_rows,
+    append_ledger_account,
     update_journal_row,
 )
 
@@ -442,3 +443,83 @@ def test_round_trip_against_real_workbook_preserves_fragile_parts(tmp_path):
     assert before_names - after_names == ({"xl/calcChain.xml"} if had_calc_chain else set())
     assert changed - calc_parts == {"xl/worksheets/sheet1.xml", "xl/sharedStrings.xml"}
     assert changed & calc_parts == (calc_parts if had_calc_chain else set())
+
+
+# ------------------------------------------------------------ Ledger accounts --
+
+def _ledger_rows(path: Path) -> list[tuple]:
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        return list(wb["Ledger"].iter_rows(min_row=3, max_col=2, values_only=True))
+    finally:
+        wb.close()
+
+
+def test_append_ledger_account_adds_name_and_opening_balance(workbook):
+    backup = append_ledger_account(workbook, " Travel Savings ", 125.5)
+
+    assert _ledger_rows(workbook)[-1] == ("Travel Savings", 125.5)
+    assert backup.is_file()
+    assert len(_ledger_rows(backup)) == 3
+    with zipfile.ZipFile(workbook) as zf:
+        sheet2 = zf.read("xl/worksheets/sheet2.xml").decode("utf-8")
+        shared = zf.read("xl/sharedStrings.xml").decode("utf-8")
+        assert '<dimension ref="A1:B6"/>' in sheet2
+        assert f'uniqueCount="{len(_STRINGS) + 1}"' in shared
+        assert 'count="19"' in shared
+        assert "xl/calcChain.xml" not in zf.namelist()
+
+
+def test_append_ledger_account_leaves_other_parts_untouched(workbook):
+    with zipfile.ZipFile(workbook) as zf:
+        before = {name: zf.read(name) for name in (
+            "xl/charts/chart1.xml", "xl/worksheets/sheet1.xml", "xl/styles.xml",
+        )}
+    append_ledger_account(workbook, "Travel Savings", 0)
+    with zipfile.ZipFile(workbook) as zf:
+        for name, data in before.items():
+            assert zf.read(name) == data, name
+
+
+def test_append_ledger_account_reuses_existing_shared_string(workbook):
+    # "Groceries" is already a shared string (a note) but not a Ledger account.
+    append_ledger_account(workbook, "Groceries", 0)
+    with zipfile.ZipFile(workbook) as zf:
+        shared = zf.read("xl/sharedStrings.xml").decode("utf-8")
+        assert f'uniqueCount="{len(_STRINGS)}"' in shared
+    assert _ledger_rows(workbook)[-1] == ("Groceries", 0)
+
+
+def test_append_ledger_account_copies_last_row_styles(workbook):
+    styled = _SHEET2_XML.replace(
+        '<c r="A5" t="s"><v>9</v></c><c r="B5"><v>0</v></c>',
+        '<c r="A5" s="2" t="s"><v>9</v></c><c r="B5" s="18"><v>0</v></c>',
+    )
+    rebuilt = workbook.with_name("styled.xlsx")
+    with zipfile.ZipFile(workbook) as src, zipfile.ZipFile(rebuilt, "w") as dst:
+        for item in src.infolist():
+            data = styled if item.filename == "xl/worksheets/sheet2.xml" else src.read(item)
+            dst.writestr(item, data)
+
+    append_ledger_account(rebuilt, "Travel Savings", 0)
+
+    with zipfile.ZipFile(rebuilt) as zf:
+        sheet2 = zf.read("xl/worksheets/sheet2.xml").decode("utf-8")
+    assert '<c r="A6" s="2" t="s">' in sheet2
+    assert '<c r="B6" s="18">' in sheet2
+
+
+@pytest.mark.parametrize("name", ["Cash", "food", "  "])
+def test_append_ledger_account_rejects_existing_or_blank_name(workbook, name):
+    before = _hash(workbook)
+    with pytest.raises(ValueError):
+        append_ledger_account(workbook, name, 0)
+    assert _hash(workbook) == before
+
+
+def test_append_ledger_account_locked_workbook_refused(workbook):
+    workbook.with_name(f"~${workbook.name}").write_text("lock")
+    before = _hash(workbook)
+    with pytest.raises(WorkbookLockedError):
+        append_ledger_account(workbook, "Travel Savings", 0)
+    assert _hash(workbook) == before

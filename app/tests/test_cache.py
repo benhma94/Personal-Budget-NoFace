@@ -39,6 +39,31 @@ def test_get_prices_returns_none_when_range_not_covered(cache):
     assert got is None
 
 
+def test_trailing_gap_is_checked_separately_from_leading_gap(cache):
+    # Last close Fri 2024-01-12; the 7-day leading gap from Jan 1 is tolerated.
+    s = pd.Series([10.0, 11.0], index=pd.to_datetime(["2024-01-08", "2024-01-12"]))
+    cache.put_prices("ABC", s, currency="CAD")
+
+    def get(end):
+        return cache.get_prices(
+            "ABC", date(2024, 1, 1), end, max_edge_gap_days=7, max_trailing_gap_days=3
+        )
+
+    assert get(date(2024, 1, 15)) is not None  # Monday run: 3-day gap is fine
+    assert get(date(2024, 1, 16)) is None  # 4-day gap: refetch
+    # Without a trailing limit the 7-day edge tolerance still applies.
+    assert cache.get_prices("ABC", date(2024, 1, 1), date(2024, 1, 19), max_edge_gap_days=7) is not None
+
+
+def test_fx_trailing_gap_triggers_refetch(cache):
+    s = pd.Series([1.35, 1.36], index=pd.to_datetime(["2024-01-08", "2024-01-12"]))
+    cache.put_fx("USD/CAD", s)
+
+    assert cache.get_fx(
+        "USD/CAD", date(2024, 1, 8), date(2024, 1, 19), max_edge_gap_days=7, max_trailing_gap_days=3
+    ) is None
+
+
 def test_round_trip_fx(cache):
     s = pd.Series(
         [1.35, 1.36],
@@ -84,4 +109,13 @@ def test_new_cache_omits_legacy_tables(cache):
             "SELECT name FROM sqlite_master WHERE type = 'table'"
         )
     }
-    assert tables == {"prices_v2", "fx_v2", "classifications_v2", "fund_snapshots"}
+    assert tables == {"prices_v2", "fx_v2", "classifications_v2", "fund_snapshots", "provider_misses"}
+
+
+def test_provider_miss_round_trip_and_expiry(cache):
+    assert not cache.is_miss("lseg", "price", "AAPL", max_age_days=7)
+    cache.put_miss("lseg", "price", "AAPL")
+    assert cache.is_miss("lseg", "price", "AAPL", max_age_days=7)
+    assert not cache.is_miss("lseg", "metadata", "AAPL", max_age_days=7)
+    cache.put_miss("lseg", "price", "OLD", recorded_at=datetime.now() - timedelta(days=8))
+    assert not cache.is_miss("lseg", "price", "OLD", max_age_days=7)

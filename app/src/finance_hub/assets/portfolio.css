@@ -68,7 +68,26 @@
 .view-portfolio .holdings-controls { display: flex; align-items: flex-end; gap: 12px; }
 .view-portfolio .holdings-controls label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
 .view-portfolio .holdings-controls select { display: block; min-width: 170px; margin-top: 6px; background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 28px 7px 10px; font-family: inherit; }
+.view-portfolio .holdings-controls select.page-size { min-width: 0; }
+.view-portfolio .holdings-pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+.view-portfolio .holdings-pager[hidden] { display: none; }
+.view-portfolio .holdings-pager .range-button:disabled { opacity: .4; cursor: default; border-color: var(--border); color: var(--muted); }
 .view-portfolio .holdings-summary { color: var(--muted); font-size: 12px; padding-bottom: 8px; white-space: nowrap; }
+.view-portfolio .overrides-toggle, .view-portfolio .overrides-link { border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 0 0 8px; }
+.view-portfolio .overrides-link { padding: 4px 6px; }
+.view-portfolio .overrides-toggle:hover, .view-portfolio .overrides-link:hover { color: var(--text); }
+.view-portfolio .overrides-panel { background: var(--surface2); border-radius: 8px; padding: 12px 14px; margin: -6px 0 18px; font-size: 12px; }
+.view-portfolio .overrides-help, .view-portfolio .overrides-msg, .view-portfolio .overrides-table .muted { color: var(--muted); }
+.view-portfolio .overrides-help { margin-bottom: 8px; }
+.view-portfolio .overrides-table { width: auto; }
+.view-portfolio .overrides-table th { cursor: default; padding: 4px 8px; font-size: 10px; }
+.view-portfolio .overrides-table td { padding: 3px 8px; border-bottom: 0; }
+.view-portfolio .overrides-table input { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 4px 7px; font: inherit; font-size: 12px; }
+.view-portfolio .overrides-table td.right input { text-align: right; }
+.view-portfolio .overrides-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.view-portfolio .overrides-error { flex: 1; color: var(--red); }
+.view-portfolio .overrides-save { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
+.view-portfolio .manual-tag { margin-left: 6px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
 .view-portfolio .right { text-align: right; }
 .view-portfolio .positive { color: var(--green); }
 .view-portfolio .negative { color: var(--red); }

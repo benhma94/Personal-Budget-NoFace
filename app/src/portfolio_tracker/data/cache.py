@@ -9,6 +9,11 @@ from pathlib import Path
 import pandas as pd
 
 
+# A Friday close still covers a Monday run; anything older is refetched so a
+# week-old cache cannot freeze holdings at stale prices.
+MAX_TRAILING_GAP_DAYS = 3
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS prices_v2 (
     provider TEXT NOT NULL,
@@ -31,6 +36,13 @@ CREATE TABLE IF NOT EXISTS classifications_v2 (
     fetched_at TEXT NOT NULL,
     payload_json TEXT NOT NULL,
     PRIMARY KEY (provider, ticker)
+);
+CREATE TABLE IF NOT EXISTS provider_misses (
+    provider TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (provider, kind, key)
 );
 CREATE TABLE IF NOT EXISTS fund_snapshots (
     provider TEXT NOT NULL,
@@ -67,9 +79,15 @@ class Cache:
         self._conn.commit()
 
     def get_prices(
-        self, ticker: str, start: date, end: date, provider: str = "default", max_edge_gap_days: int = 0
+        self, ticker: str, start: date, end: date, provider: str = "default", max_edge_gap_days: int = 0,
+        max_trailing_gap_days: int | None = None,
     ) -> pd.Series | None:
-        """Return cached prices if FULL [start, end] range is covered, else None."""
+        """Return cached prices if FULL [start, end] range is covered, else None.
+
+        ``max_trailing_gap_days`` (default: ``max_edge_gap_days``) bounds how old the
+        last cached close may be relative to ``end``; keep it short so a recent run
+        does not stop newer closes from being fetched.
+        """
         cur = self._conn.execute(
             "SELECT date, close FROM prices_v2 WHERE provider = ? AND ticker = ? AND date BETWEEN ? AND ? ORDER BY date",
             (provider, ticker, start.isoformat(), end.isoformat()),
@@ -79,7 +97,8 @@ class Cache:
             return None
         first = date.fromisoformat(rows[0][0])
         last = date.fromisoformat(rows[-1][0])
-        if (first - start).days > max_edge_gap_days or (end - last).days > max_edge_gap_days:
+        trailing = max_edge_gap_days if max_trailing_gap_days is None else max_trailing_gap_days
+        if (first - start).days > max_edge_gap_days or (end - last).days > trailing:
             return None
         idx = pd.to_datetime([r[0] for r in rows])
         return pd.Series([r[1] for r in rows], index=idx)
@@ -95,7 +114,8 @@ class Cache:
         self._conn.commit()
 
     def get_fx(
-        self, pair: str, start: date, end: date, provider: str = "default", max_edge_gap_days: int = 0
+        self, pair: str, start: date, end: date, provider: str = "default", max_edge_gap_days: int = 0,
+        max_trailing_gap_days: int | None = None,
     ) -> pd.Series | None:
         cur = self._conn.execute(
             "SELECT date, rate FROM fx_v2 WHERE provider = ? AND pair = ? AND date BETWEEN ? AND ? ORDER BY date",
@@ -106,7 +126,8 @@ class Cache:
             return None
         first = date.fromisoformat(rows[0][0])
         last = date.fromisoformat(rows[-1][0])
-        if (first - start).days > max_edge_gap_days or (end - last).days > max_edge_gap_days:
+        trailing = max_edge_gap_days if max_trailing_gap_days is None else max_trailing_gap_days
+        if (first - start).days > max_edge_gap_days or (end - last).days > trailing:
             return None
         idx = pd.to_datetime([r[0] for r in rows])
         return pd.Series([r[1] for r in rows], index=idx)
@@ -139,6 +160,25 @@ class Cache:
         if datetime.now() - fetched_at > timedelta(days=max_age_days):
             return None
         return json.loads(row[1])
+
+    # ----- provider misses -----
+
+    def put_miss(self, provider: str, kind: str, key: str, recorded_at: datetime | None = None) -> None:
+        """Remember that `provider` has no `kind` data for `key` (e.g. an unknown RIC)."""
+        self._conn.execute(
+            "INSERT OR REPLACE INTO provider_misses (provider, kind, key, recorded_at) VALUES (?, ?, ?, ?)",
+            (provider, kind, key, (recorded_at or datetime.now()).isoformat()),
+        )
+        self._conn.commit()
+
+    def is_miss(self, provider: str, kind: str, key: str, max_age_days: int) -> bool:
+        row = self._conn.execute(
+            "SELECT recorded_at FROM provider_misses WHERE provider = ? AND kind = ? AND key = ?",
+            (provider, kind, key),
+        ).fetchone()
+        if not row:
+            return False
+        return datetime.now() - datetime.fromisoformat(row[0]) <= timedelta(days=max_age_days)
 
     # ----- fund snapshots -----
 

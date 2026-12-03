@@ -227,3 +227,23 @@ def test_read_budget_grid_preserves_none_for_blank_cells(tmp_path):
     # "Food" has a row, but its February cell is left blank in the fixture ->
     # None, not 0.0, distinguishing "no entry yet" from "entered as zero".
     assert budget_by_month["2026-02"]["Food"] is None
+
+
+def test_opening_balances_are_read_from_every_ledger_row(tmp_path):
+    """Accounts added at the bottom of a long Ledger keep their opening balance."""
+    path = tmp_path / "Personal Budget.xlsx"
+    _workbook(path)
+    wb = load_workbook(path)
+    ledger = wb["Ledger"]
+    for i in range(40):
+        ledger.append([f"Filler {i}", 0])
+    ledger.append(["Savings Account", 500])
+    wb.save(path)
+
+    data, _ = build_dashboard_data(path)
+
+    savings = next(
+        row for row in data["balances"]["2026-02"]["assets"]
+        if row["account"] == "Savings Account"
+    )
+    assert savings["balance"] == 500

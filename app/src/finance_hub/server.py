@@ -27,9 +27,11 @@ from .budget_plan_api import BudgetPlanSourceCache, read_budget_plan, write_budg
 from .idle_monitor import IdleMonitor, start_idle_watcher
 from .portfolio_api import (
     PortfolioRefreshJob,
+    list_price_overrides,
     preview_portfolio_import,
     read_cache,
     save_portfolio_import,
+    save_price_overrides,
     stale_days,
 )
 from .retirement import build_retirement_defaults, forecast_retirement
@@ -152,6 +154,12 @@ def make_handler(
             portfolio_job.start()
             return {"state": "running"}
 
+        def _save_price_overrides(self, body: dict) -> dict:
+            # The pipeline rewrites the same workbook's Report_* sheets.
+            if portfolio_job.status()["state"] == "running":
+                raise RuntimeError("A portfolio refresh is running - save again when it finishes")
+            return save_price_overrides(portfolio_job.workbook_path, body.get("overrides"))
+
         def _heartbeat(self) -> dict:
             idle_monitor.beat()
             return {"ok": True}
@@ -263,6 +271,15 @@ def make_handler(
                 plan_cache.invalidate()
             return result
 
+        def _add_account(self, body: dict) -> dict:
+            with _WORKBOOK_WRITE_LOCK:
+                result = journal_app.add_account(
+                    body.get("name"), body.get("kind"), body.get("opening_balance", 0)
+                )
+                budget_cache.invalidate()  # Ledger and profile accounts just changed
+                plan_cache.invalidate()
+            return result
+
         # ------------------------------------------------------------ GET --
         def do_GET(self) -> None:  # noqa: N802
             parts = urlsplit(self.path)
@@ -290,6 +307,8 @@ def make_handler(
                 self._handle(self._portfolio_payload)
             elif path == "/api/portfolio/status":
                 self._handle(portfolio_job.status)
+            elif path == "/api/portfolio/price-overrides":
+                self._handle(lambda: list_price_overrides(portfolio_job.workbook_path))
             elif path == "/api/retirement/defaults":
                 self._handle(self._retirement_defaults)
             elif path == "/api/journal/row":
@@ -331,8 +350,12 @@ def make_handler(
                 self._handle(self._heartbeat)
             elif path == "/api/portfolio/refresh":
                 self._handle(self._portfolio_refresh)
+            elif path == "/api/portfolio/price-overrides":
+                self._handle(lambda: self._save_price_overrides(body))
             elif path == "/api/portfolio/import/preview":
-                self._handle(lambda: preview_portfolio_import(body["text"]))
+                self._handle(lambda: preview_portfolio_import(
+                    body["text"], portfolio_job.workbook_path.parent,
+                ))
             elif path == "/api/portfolio/import":
                 self._handle(lambda: save_portfolio_import(
                     body["text"], portfolio_job.workbook_path.parent,
@@ -342,11 +365,12 @@ def make_handler(
             elif path == "/api/budget-plan/save":
                 self._handle(lambda: self._budget_plan_save(body))
             elif path == "/api/import/sniff":
-                self._handle(lambda: journal_app.sniff(body["text"]))
+                self._handle(lambda: journal_app.sniff(body["text"], body.get("filename")))
             elif path == "/api/import/mapping":
                 self._handle(lambda: journal_app.save_mapping(
                     body["header_signature"], body["label"], body["default_account"],
                     body["mapping"], body["date_format"],
+                    headers=body.get("headers"), filename=body.get("filename"),
                 ))
             elif path == "/api/import/preview-dates":
                 self._handle(lambda: journal_app.preview_dates(
@@ -388,6 +412,8 @@ def make_handler(
                 self._handle(lambda: self._update_journal_row(body))
             elif path == "/api/journal/manual":
                 self._handle(lambda: self._post_manual(body))
+            elif path == "/api/accounts":
+                self._handle(lambda: self._add_account(body))
             else:
                 self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
 

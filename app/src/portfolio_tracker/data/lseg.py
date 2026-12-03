@@ -9,7 +9,7 @@ from typing import Any
 import pandas as pd
 
 from portfolio_tracker.data.base import DataSource, FundSnapshot
-from portfolio_tracker.data.cache import Cache
+from portfolio_tracker.data.cache import MAX_TRAILING_GAP_DAYS, Cache
 
 
 _PRICE_ADJUSTMENTS = [
@@ -26,6 +26,32 @@ _ALLOCATION_FIELDS = {
     "sector": "TR.FundIndustrySectorAllocation",
     "asset_class": "TR.FundAssetAllocation",
 }
+
+# How long a RIC LSEG can't serve is skipped before it is asked again. Misses
+# are keyed by RIC, so adding an InstrumentMap row retries straight away.
+_MISS_TTL_DAYS = 7
+_PERMANENT_ERROR_TEXT = (
+    "notpermission", "no permission", "universe is not found", "not found",
+    "unable to resolve",
+)
+
+
+def _is_permanent(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return any(text in message for text in _PERMANENT_ERROR_TEXT)
+
+
+# RICs per batched LSEG request.
+_BATCH_SIZE = 50
+_METADATA_FIELDS = [
+    "TR.CommonName", "TR.AssetCategory", "TR.HeadquartersCountry",
+    "TR.TRBCIndustryGroup", "TR.PriceClose.currency", "TR.FundType",
+]
+# A batched metadata row with none of these filled means LSEG didn't resolve the RIC.
+_PAYLOAD_SIGNAL_COLUMNS = (
+    "Company Common Name", "TR.CommonName", "Currency", "TR.PriceClose.currency",
+    "Asset Category Description", "TR.AssetCategory",
+)
 
 _DEFAULT_YAHOO_FALLBACKS = {
     # XIC adjusted prices include distributions and provide an investable
@@ -106,50 +132,116 @@ class LSEGDataSource(DataSource):
         try:
             return callback()
         except Exception as exc:
-            message = str(exc).lower()
-            permanent = any(text in message for text in (
-                "notpermission", "no permission", "universe is not found", "not found",
-            ))
-            if permanent:
+            if _is_permanent(exc):
                 raise
             self.warnings.append(f"Retrying transient LSEG {operation} request: {exc}")
             return callback()
 
+    def _known_miss(self, kind: str, ric: str) -> bool:
+        return bool(self.cache) and self.cache.is_miss("lseg", kind, ric, _MISS_TTL_DAYS)
+
+    def _record_miss(self, kind: str, ric: str) -> None:
+        if self.cache:
+            self.cache.put_miss("lseg", kind, ric)
+
+    def _fetch(self, kind: str, ric: str, callback):
+        """Run a request, remembering RICs LSEG permanently can't serve."""
+        try:
+            return self._request(kind, callback)
+        except Exception as exc:
+            if _is_permanent(exc):
+                self._record_miss(kind, ric)
+            raise
+
     def get_prices(self, tickers: list[str], start: date, end: date) -> pd.DataFrame:
+        """Histories for the tickers LSEG can serve; the rest are left out.
+
+        Uncached RICs are requested in chunks of `_BATCH_SIZE`, one round trip
+        per chunk instead of per ticker.
+        """
         results: dict[str, pd.Series] = {}
+        todo: dict[str, list[str]] = {}
         for ticker in tickers:
             cached = self.cache.get_prices(
-                ticker, start, end, provider="lseg", max_edge_gap_days=7
+                ticker, start, end, provider="lseg", max_edge_gap_days=7,
+                max_trailing_gap_days=MAX_TRAILING_GAP_DAYS,
             ) if self.cache else None
             if cached is not None:
                 results[ticker] = cached
                 continue
-            self._ensure_session()
             ric = self.identifiers.lseg(ticker)
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", FutureWarning)
-                df = self._request("price", lambda: self._library().get_history(
-                    universe=ric, fields=["TRDPRC_1"], interval="daily",
-                    start=start, end=end, adjustments=_PRICE_ADJUSTMENTS,
-                ))
+            if not self._known_miss("price", ric):
+                todo.setdefault(ric, []).append(ticker)
+        if todo:
+            try:
+                self._ensure_session()
+            except Exception as exc:
+                self.warnings.append(f"LSEG session unavailable for prices: {exc}")
+                todo = {}
+        fetched: dict[str, pd.Series] = {}
+        rics = list(todo)
+        for i in range(0, len(rics), _BATCH_SIZE):
+            fetched.update(self._history_chunk(rics[i:i + _BATCH_SIZE], start, end))
+        if fetched:
+            self.prefetch_classifications([t for ric in fetched for t in todo[ric]])
+        for ric, series in fetched.items():
+            for ticker in todo[ric]:
+                try:
+                    currency = self.get_classification(ticker).get("currency") or ""
+                except Exception as exc:
+                    currency = ""
+                    self.warnings.append(f"Price retrieved but LSEG currency metadata failed for {ticker}: {exc}")
+                if self.cache:
+                    self.cache.put_prices(ticker, series, currency, provider="lseg")
+                results[ticker] = series.rename(ticker)
+        return pd.DataFrame({t: results[t] for t in tickers if t in results})
+
+    def _history_request(self, universe, start: date, end: date):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FutureWarning)
+            return self._library().get_history(
+                universe=universe, fields=["TRDPRC_1"], interval="daily",
+                start=start, end=end, adjustments=_PRICE_ADJUSTMENTS,
+            )
+
+    def _history_chunk(self, rics: list[str], start: date, end: date) -> dict[str, pd.Series]:
+        """Fetch one chunk; RICs with no data are recorded as misses.
+
+        A chunk that fails as a whole, or comes back in an unrecognised
+        layout, is retried one RIC at a time.
+        """
+        if len(rics) == 1:
+            ric = rics[0]
+            try:
+                df = self._fetch("price", ric, lambda: self._history_request(ric, start, end))
+            except Exception as exc:
+                self.warnings.append(f"LSEG price request failed for {ric}: {exc}")
+                return {}
             series = _history_series(df, "TRDPRC_1")
             if series.empty:
-                raise KeyError(f"LSEG returned no price history for {ticker} ({ric})")
-            series.name = ticker
-            try:
-                currency = self.get_classification(ticker).get("currency") or ""
-            except Exception as exc:
-                currency = ""
-                self.warnings.append(f"Price retrieved but LSEG currency metadata failed for {ticker}: {exc}")
-            if self.cache:
-                self.cache.put_prices(ticker, series, currency, provider="lseg")
-            results[ticker] = series
-        return pd.DataFrame(results)
+                self._record_miss("price", ric)
+                return {}
+            return {ric: series}
+        try:
+            df = self._request("price", lambda: self._history_request(rics, start, end))
+            split = _split_history(df, rics, "TRDPRC_1")
+        except Exception:
+            split = None
+        if split is None:
+            out: dict[str, pd.Series] = {}
+            for ric in rics:
+                out.update(self._history_chunk([ric], start, end))
+            return out
+        for ric in rics:
+            if ric not in split:
+                self._record_miss("price", ric)
+        return split
 
     def get_fx(self, base: str, quote: str, start: date, end: date) -> pd.Series:
         pair = f"{base}/{quote}"
         cached = self.cache.get_fx(
-            pair, start, end, provider="lseg", max_edge_gap_days=7
+            pair, start, end, provider="lseg", max_edge_gap_days=7,
+            max_trailing_gap_days=MAX_TRAILING_GAP_DAYS,
         ) if self.cache else None
         if cached is not None:
             return cached
@@ -176,44 +268,66 @@ class LSEGDataSource(DataSource):
         )
         if cached:
             return cached
-        self._ensure_session()
         ric = self.identifiers.lseg(ticker)
-        fields = [
-            "TR.CommonName", "TR.AssetCategory", "TR.HeadquartersCountry",
-            "TR.TRBCIndustryGroup", "TR.PriceClose.currency", "TR.FundType",
-        ]
+        if self._known_miss("metadata", ric):
+            raise KeyError(f"LSEG has no metadata for {ticker} ({ric}) (cached miss)")
+        self._ensure_session()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", FutureWarning)
-            df = self._request("metadata", lambda: self._library().get_data(universe=ric, fields=fields))
+            df = self._fetch(
+                "metadata", ric,
+                lambda: self._library().get_data(universe=ric, fields=_METADATA_FIELDS),
+            )
         if df is None or df.empty:
+            self._record_miss("metadata", ric)
             raise KeyError(f"LSEG returned no metadata for {ticker} ({ric})")
-        row = df.iloc[0]
-        asset = _value(row, "Asset Category Description", "TR.AssetCategory")
-        fund_type = _value(row, "Fund Type", "TR.FundType")
-        asset_upper = asset.upper()
-        if fund_type or "ETF" in asset_upper:
-            quote_type = "ETF"
-        elif "FUND" in asset_upper:
-            quote_type = "MUTUALFUND"
-        elif "BOND" in asset_upper or "FIXED INCOME" in asset_upper:
-            quote_type = "BOND"
-        elif asset:
-            quote_type = "EQUITY"
-        else:
-            quote_type = ""
-        payload = {
-            "quote_type": quote_type,
-            "country": _value(row, "Country of Headquarters", "TR.HeadquartersCountry"),
-            "sector": _value(row, "TRBC Industry Group Name", "TR.TRBCIndustryGroup"),
-            "currency": _value(row, "Currency", "TR.PriceClose.currency"),
-            "long_name": _value(row, "Company Common Name", "TR.CommonName") or ticker,
-            "asset_category": asset,
-            "fund_type": fund_type,
-            "ric": ric,
-        }
+        payload = _classification_payload(df.iloc[0], ticker, ric)
         if self.cache:
             self.cache.put_classification(ticker, payload, provider="lseg")
         return payload
+
+    def prefetch_classifications(self, tickers: list[str]) -> None:
+        """Fill the metadata cache in chunks (one `get_data` per chunk)."""
+        if not self.cache:
+            return
+        todo: dict[str, list[str]] = {}
+        for ticker in dict.fromkeys(tickers):
+            if self.cache.get_classification(ticker, self.classification_ttl_days, provider="lseg"):
+                continue
+            ric = self.identifiers.lseg(ticker)
+            if not self._known_miss("metadata", ric):
+                todo.setdefault(ric, []).append(ticker)
+        if len(todo) < 2:
+            return  # get_classification handles a single ticker
+        try:
+            self._ensure_session()
+        except Exception:
+            return
+        rics = list(todo)
+        for i in range(0, len(rics), _BATCH_SIZE):
+            chunk = rics[i:i + _BATCH_SIZE]
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", FutureWarning)
+                    df = self._request(
+                        "metadata", lambda: self._library().get_data(universe=chunk, fields=_METADATA_FIELDS)
+                    )
+            except Exception as exc:
+                self.warnings.append(f"Batched LSEG metadata request failed; falling back per ticker: {exc}")
+                continue  # get_classification fetches these one at a time
+            instrument = _find_column(df, "Instrument") if df is not None and not df.empty else None
+            if instrument is None:
+                continue
+            rows = {str(r[instrument]).strip(): r for _, r in df.iterrows()}
+            for ric in chunk:
+                row = rows.get(ric)
+                if row is None or not _value(row, *_PAYLOAD_SIGNAL_COLUMNS):
+                    self._record_miss("metadata", ric)
+                    continue
+                for ticker in todo[ric]:
+                    self.cache.put_classification(
+                        ticker, _classification_payload(row, ticker, ric), provider="lseg"
+                    )
 
     def get_fund_snapshot(self, ticker: str) -> FundSnapshot:
         cached = self.cache.get_fund_snapshot(ticker, provider="lseg") if self.cache else None
@@ -306,6 +420,15 @@ class LSEGDataSource(DataSource):
         return distribution
 
 
+class MissingPrices(KeyError):
+    """Some tickers had no price from any provider; `.found` holds the rest."""
+
+    def __init__(self, missing: list[str], found: pd.DataFrame):
+        super().__init__(f"No provider price for: {', '.join(missing)}")
+        self.missing = missing
+        self.found = found
+
+
 class ProviderChain(DataSource):
     """Route each request through LSEG first and Yahoo second."""
 
@@ -324,18 +447,69 @@ class ProviderChain(DataSource):
         self.warnings.append(f"LSEG {operation} fallback for {ticker}: {exc}")
 
     def get_prices(self, tickers: list[str], start: date, end: date) -> pd.DataFrame:
+        """One batched LSEG request, then one batched Yahoo request for the rest.
+
+        Raises KeyError naming the tickers neither provider could price.
+        """
         out = {}
+        try:
+            primary = self.primary.get_prices(list(tickers), start, end)
+        except Exception as exc:
+            self.warnings.append(f"LSEG price request failed; using Yahoo: {exc}")
+            primary = pd.DataFrame()
+        fallback_tickers: list[str] = []
         for ticker in tickers:
-            try:
-                out[ticker] = self.primary.get_prices([ticker], start, end)[ticker]
+            if ticker in primary.columns and not primary[ticker].dropna().empty:
+                out[ticker] = primary[ticker].dropna()
                 self.provenance[f"price:{ticker}"] = "lseg"
-            except Exception as exc:
-                self._warn("price", ticker, exc)
-                yahoo_ticker = self.identifiers.yahoo(ticker)
-                df = self.fallback.get_prices([yahoo_ticker], start, end)
-                out[ticker] = df[yahoo_ticker]
-                self.provenance[f"price:{ticker}"] = "yahoo"
+            else:
+                fallback_tickers.append(ticker)
+        missing: list[str] = []
+        if fallback_tickers:
+            yahoo_names = {t: self.identifiers.yahoo(t) for t in fallback_tickers}
+            df = self.fallback.get_prices(list(dict.fromkeys(yahoo_names.values())), start, end)
+            for ticker, yahoo_ticker in yahoo_names.items():
+                if yahoo_ticker in df.columns and not df[yahoo_ticker].dropna().empty:
+                    out[ticker] = df[yahoo_ticker]
+                    self.provenance[f"price:{ticker}"] = "yahoo"
+                else:
+                    missing.append(ticker)
+        if missing:
+            raise MissingPrices(missing, pd.DataFrame(out))
         return pd.DataFrame(out)
+
+    def price_currency(self, ticker: str) -> str:
+        """Currency of the price `get_prices` returned, from the provider that supplied it.
+
+        LSEG metadata can describe a different listing than the Yahoo price
+        (bare RIC NVDA resolved to a COP-quoted line), so never mix them.
+        """
+        if self.provenance.get(f"price:{ticker}") != "yahoo":
+            try:
+                currency = self.primary.get_classification(ticker).get("currency")
+                if currency:
+                    return currency
+            except Exception as exc:
+                self._warn("currency", ticker, exc)
+        return self.fallback.get_classification(self.identifiers.yahoo(ticker)).get("currency") or "USD"
+
+    def prefetch_classifications(self, tickers: list[str]) -> None:
+        """Warm the metadata caches: batched LSEG first, threaded Yahoo for the rest."""
+        tickers = list(dict.fromkeys(tickers))
+        try:
+            self.primary.prefetch_classifications(tickers)
+        except Exception as exc:
+            self.warnings.append(f"Batched LSEG metadata prefetch failed: {exc}")
+        cache = getattr(self.primary, "cache", None)
+        ttl = getattr(self.primary, "classification_ttl_days", 7)
+        needs_yahoo = [
+            t for t in tickers
+            if self.provenance.get(f"price:{t}") == "yahoo"
+            or not (cache and cache.get_classification(t, ttl, provider="lseg"))
+        ]
+        prefetch = getattr(self.fallback, "prefetch_classifications", None)
+        if prefetch and needs_yahoo:
+            prefetch([self.identifiers.yahoo(t) for t in needs_yahoo])
 
     def get_fx(self, base: str, quote: str, start: date, end: date) -> pd.Series:
         pair = f"{base}/{quote}"
@@ -408,6 +582,71 @@ class ProviderChain(DataSource):
                     setattr(primary_snapshot, dimension, getattr(fallback_snapshot, dimension))
                     primary_snapshot.sources[dimension] = "yahoo"
         return self._store_fund_snapshot(ticker, primary_snapshot)
+
+
+def _classification_payload(row: pd.Series, ticker: str, ric: str) -> dict:
+    """Map one LSEG metadata row to the cached classification payload."""
+    asset = _value(row, "Asset Category Description", "TR.AssetCategory")
+    fund_type = _value(row, "Fund Type", "TR.FundType")
+    asset_upper = asset.upper()
+    if fund_type or "ETF" in asset_upper:
+        quote_type = "ETF"
+    elif "FUND" in asset_upper:
+        quote_type = "MUTUALFUND"
+    elif "BOND" in asset_upper or "FIXED INCOME" in asset_upper:
+        quote_type = "BOND"
+    elif asset:
+        quote_type = "EQUITY"
+    else:
+        quote_type = ""
+    return {
+        "quote_type": quote_type,
+        "country": _value(row, "Country of Headquarters", "TR.HeadquartersCountry"),
+        "sector": _value(row, "TRBC Industry Group Name", "TR.TRBCIndustryGroup"),
+        "currency": _value(row, "Currency", "TR.PriceClose.currency"),
+        "long_name": _value(row, "Company Common Name", "TR.CommonName") or ticker,
+        "asset_category": asset,
+        "fund_type": fund_type,
+        "ric": ric,
+    }
+
+
+def _split_history(df: pd.DataFrame | None, rics: list[str], field: str) -> dict[str, pd.Series] | None:
+    """Split a multi-instrument `get_history` result into one series per RIC.
+
+    Handles (RIC, field) or (field, RIC) MultiIndex columns and flat
+    one-column-per-RIC frames. Returns None when the layout isn't
+    recognised, so the caller can fall back to one request per RIC.
+    """
+    if df is None or df.empty:
+        return {}
+    out: dict[str, pd.Series] = {}
+    if isinstance(df.columns, pd.MultiIndex):
+        for level in range(df.columns.nlevels):
+            names = set(map(str, df.columns.get_level_values(level)))
+            if not names & set(rics):
+                continue
+            for ric in rics:
+                if ric not in names:
+                    continue
+                sub = df.xs(ric, axis=1, level=level, drop_level=True)
+                series = sub[field] if isinstance(sub, pd.DataFrame) and field in sub.columns else (
+                    sub.iloc[:, 0] if isinstance(sub, pd.DataFrame) else sub
+                )
+                series = pd.to_numeric(series, errors="coerce").dropna().sort_index()
+                if not series.empty:
+                    out[ric] = series
+            return out
+        return None
+    columns = set(map(str, df.columns))
+    if not columns & set(rics):
+        return None
+    for ric in rics:
+        if ric in columns:
+            series = pd.to_numeric(df[ric], errors="coerce").dropna().sort_index()
+            if not series.empty:
+                out[ric] = series
+    return out
 
 
 def _history_series(df: pd.DataFrame, preferred: str) -> pd.Series:

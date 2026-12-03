@@ -12,6 +12,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterable
 
+from .csv_import import filename_stem
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     header_signature TEXT PRIMARY KEY,
@@ -81,6 +83,7 @@ class Store:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(_SCHEMA)
         self._migrate_transaction_metadata()
+        self._migrate_source_matching()
         self._conn.commit()
 
     def _migrate_transaction_metadata(self) -> None:
@@ -107,6 +110,30 @@ class Store:
                ON transactions(origin, close_month, close_kind, status)"""
         )
 
+    def _migrate_source_matching(self) -> None:
+        """Add the columns used to recognise a layout whose headers changed.
+
+        Older rows never stored their headers; their `filename_stem` is
+        backfilled from `label`, which defaults to the original filename.
+        """
+        columns = {
+            row["name"] for row in self._conn.execute("PRAGMA table_info(sources)").fetchall()
+        }
+        if "headers" not in columns:
+            self._conn.execute("ALTER TABLE sources ADD COLUMN headers TEXT")
+        if "filename_stem" not in columns:
+            self._conn.execute("ALTER TABLE sources ADD COLUMN filename_stem TEXT")
+        rows = self._conn.execute(
+            "SELECT header_signature, label FROM sources WHERE filename_stem IS NULL"
+        ).fetchall()
+        for row in rows:
+            stem = filename_stem(row["label"])
+            if stem:
+                self._conn.execute(
+                    "UPDATE sources SET filename_stem = ? WHERE header_signature = ?",
+                    (stem, row["header_signature"]),
+                )
+
     def close(self) -> None:
         self._conn.close()
 
@@ -124,10 +151,7 @@ class Store:
         row = self._conn.execute(
             "SELECT * FROM sources WHERE header_signature = ?", (header_signature,)
         ).fetchone()
-        result = _row(row)
-        if result is not None:
-            result["mapping"] = json.loads(result["mapping"])
-        return result
+        return _decode_source(row) if row is not None else None
 
     def save_source(
         self,
@@ -136,27 +160,32 @@ class Store:
         default_account: str,
         mapping: dict[str, Any],
         date_format: str,
+        headers: list[str] | None = None,
+        filename_stem: str | None = None,
     ) -> None:
+        # COALESCE keeps previously stored headers/stem when a caller (e.g. an
+        # older client) re-saves a layout without them.
         self._conn.execute(
-            """INSERT INTO sources (header_signature, label, default_account, mapping, date_format)
-               VALUES (?, ?, ?, ?, ?)
+            """INSERT INTO sources (header_signature, label, default_account, mapping, date_format,
+                                    headers, filename_stem)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(header_signature) DO UPDATE SET
                  label = excluded.label,
                  default_account = excluded.default_account,
                  mapping = excluded.mapping,
-                 date_format = excluded.date_format""",
-            (header_signature, label, default_account, json.dumps(mapping), date_format),
+                 date_format = excluded.date_format,
+                 headers = COALESCE(excluded.headers, sources.headers),
+                 filename_stem = COALESCE(excluded.filename_stem, sources.filename_stem)""",
+            (
+                header_signature, label, default_account, json.dumps(mapping), date_format,
+                json.dumps(headers) if headers is not None else None, filename_stem,
+            ),
         )
         self._conn.commit()
 
     def list_sources(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM sources ORDER BY label").fetchall()
-        result = []
-        for row in rows:
-            d = dict(row)
-            d["mapping"] = json.loads(d["mapping"])
-            result.append(d)
-        return result
+        return [_decode_source(row) for row in rows]
 
     # ------------------------------------------------------------------
     # transactions
@@ -368,3 +397,10 @@ class Store:
     def list_batches(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM batches ORDER BY posted_at DESC").fetchall()
         return [dict(r) for r in rows]
+
+
+def _decode_source(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["mapping"] = json.loads(d["mapping"])
+    d["headers"] = json.loads(d["headers"]) if d.get("headers") else None
+    return d

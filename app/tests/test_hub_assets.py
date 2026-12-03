@@ -58,9 +58,9 @@ def test_budget_plan_view_has_year_switch_and_action_buttons():
         assert f'id="{element_id}"' in shell
 
 
-def test_shell_wires_up_all_six_journal_tabs():
+def test_shell_wires_up_all_seven_journal_tabs():
     shell = _read("shell.html")
-    for tab in ("import", "review", "transfers", "close", "post", "rules"):
+    for tab in ("import", "review", "transfers", "close", "post", "rules", "accounts"):
         assert f'data-tab="{tab}"' in shell
 
 
