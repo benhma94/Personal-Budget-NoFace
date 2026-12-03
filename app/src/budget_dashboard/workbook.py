@@ -35,6 +35,12 @@ _CANONICAL_NAMES = {
 _CANONICAL_NAMES.update({key.casefold(): value for key, value in CATEGORY_ALIASES.items()})
 
 
+def register_account(name: str) -> None:
+    """Make an account added at runtime (profile.add_account) recognized when
+    Journal names are normalized."""
+    _CANONICAL_NAMES[name.casefold()] = name
+
+
 def _number(value: Any) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
 
@@ -232,7 +238,7 @@ def build_dashboard_data(
     opening = {
         str(account).strip(): _number(balance)
         for account, balance in ledger.iter_rows(
-            min_row=3, max_row=34, max_col=2, values_only=True
+            min_row=3, max_col=2, values_only=True
         ) if account
     }
     balances: dict[str, Any] = {}

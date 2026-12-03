@@ -160,3 +160,170 @@ def test_provider_chain_falls_back_per_operation_and_dimension():
     assert snapshot.sources["sector"] == "yahoo"
     assert chain.provenance["fund_geography:ABC"] == "lseg"
     assert chain.provenance["fund_sector:ABC"] == "yahoo"
+
+
+class _NotFoundLD(FakeLD):
+    def __init__(self, error="The universe is not found"):
+        super().__init__()
+        self.error = error
+
+    def get_history(self, **kwargs):
+        self.history_calls.append(kwargs)
+        raise RuntimeError(self.error)
+
+    def get_data(self, universe, fields, parameters=None):
+        self.data_calls.append((universe, fields, parameters))
+        raise RuntimeError("Unable to resolve and collect data for 1 requested identifiers")
+
+
+def _source_with_cache(tmp_path, monkeypatch, fake_ld, mappings=None):
+    from portfolio_tracker.data.cache import Cache
+
+    monkeypatch.setenv("LSEG_APP_KEY", "test-key")
+    cache = Cache(tmp_path / "cache.sqlite")
+    return LSEGDataSource(identifiers=IdentifierMap(mappings), cache=cache, ld_module=fake_ld), cache
+
+
+def test_permanent_lseg_miss_is_remembered_by_ric(tmp_path, monkeypatch):
+    fake_ld = _NotFoundLD()
+    source, cache = _source_with_cache(tmp_path, monkeypatch, fake_ld)
+    for _ in range(2):  # a miss is left out of the result, not raised
+        assert source.get_prices(["AAPL"], date(2026, 1, 1), date(2026, 1, 5)).empty
+    assert len(fake_ld.history_calls) == 1
+    for _ in range(2):
+        with pytest.raises(Exception):
+            source.get_classification("AAPL")
+    assert len(fake_ld.data_calls) == 1  # "unable to resolve" is permanent: no retry, then cached
+
+    # A new InstrumentMap RIC bypasses the old miss.
+    mapped, _ = _source_with_cache(
+        tmp_path, monkeypatch, fake_ld, {"AAPL": {"lseg_ric": "AAPL.O", "yahoo_ticker": "AAPL"}}
+    )
+    assert mapped.get_prices(["AAPL"], date(2026, 1, 1), date(2026, 1, 5)).empty
+    assert fake_ld.history_calls[-1]["universe"] == "AAPL.O"
+
+
+def test_transient_lseg_error_is_not_remembered(tmp_path, monkeypatch):
+    fake_ld = _NotFoundLD(error="connection reset")
+    source, cache = _source_with_cache(tmp_path, monkeypatch, fake_ld)
+    assert source.get_prices(["AAPL"], date(2026, 1, 1), date(2026, 1, 5)).empty
+    assert len(fake_ld.history_calls) == 2  # retried once
+    assert not cache.is_miss("lseg", "price", "AAPL", max_age_days=7)
+
+
+class _BatchFallback:
+    def __init__(self, available):
+        self.available = available
+        self.calls = []
+
+    def get_prices(self, tickers, start, end):
+        self.calls.append(list(tickers))
+        return pd.DataFrame(
+            {t: [5.0] for t in tickers if t in self.available}, index=[pd.Timestamp(start)]
+        )
+
+
+def test_provider_chain_batches_yahoo_fallback_and_reports_missing():
+    from portfolio_tracker.data.lseg import MissingPrices
+
+    fallback = _BatchFallback({"AAA", "BBB"})
+    chain = ProviderChain(_Primary(), fallback, IdentifierMap())
+    with pytest.raises(MissingPrices) as info:
+        chain.get_prices(["AAA", "BBB", "ZZZ"], date(2026, 1, 1), date(2026, 1, 1))
+    assert fallback.calls == [["AAA", "BBB", "ZZZ"]]
+    assert info.value.missing == ["ZZZ"]
+    assert list(info.value.found.columns) == ["AAA", "BBB"]
+    assert chain.provenance["price:AAA"] == "yahoo"
+
+
+class _BatchLD(FakeLD):
+    """Multi-instrument responses: `layout` is "multi" (RIC, field) or "flat"."""
+
+    def __init__(self, known, layout="multi", fail_batches=False):
+        super().__init__()
+        self.known = set(known)
+        self.layout = layout
+        self.fail_batches = fail_batches
+
+    def get_history(self, **kwargs):
+        self.history_calls.append(kwargs)
+        universe = kwargs["universe"]
+        rics = [universe] if isinstance(universe, str) else list(universe)
+        if self.fail_batches and len(rics) > 1:
+            raise RuntimeError("gateway timeout")
+        index = pd.date_range("2026-01-02", periods=2, freq="D")
+        found = [r for r in rics if r in self.known]
+        if not found:
+            raise RuntimeError("The universe is not found")
+        if len(rics) == 1:
+            return pd.DataFrame({"TRDPRC_1": [10.0, 11.0]}, index=index)
+        if self.layout == "flat":
+            return pd.DataFrame({r: [10.0, 11.0] for r in found}, index=index)
+        columns = pd.MultiIndex.from_tuples([(r, "TRDPRC_1") for r in found])
+        return pd.DataFrame([[10.0] * len(found), [11.0] * len(found)], index=index, columns=columns)
+
+    def get_data(self, universe, fields, parameters=None):
+        self.data_calls.append((universe, fields, parameters))
+        rics = [universe] if isinstance(universe, str) else list(universe)
+        return pd.DataFrame([
+            {"Instrument": r, "Company Common Name": r, "Asset Category Description": "Ordinary Share",
+             "Currency": "CAD"}
+            for r in rics if r in self.known
+        ])
+
+
+@pytest.mark.parametrize("layout", ["multi", "flat"])
+def test_prices_are_fetched_in_chunks_and_split_per_ric(tmp_path, monkeypatch, layout):
+    tickers = [f"T{i}.TO" for i in range(120)]
+    fake_ld = _BatchLD(known=tickers[:-1], layout=layout)  # the last one is unknown to LSEG
+    source, cache = _source_with_cache(tmp_path, monkeypatch, fake_ld)
+    df = source.get_prices(tickers, date(2026, 1, 1), date(2026, 1, 5))
+    assert len(fake_ld.history_calls) == 3  # 50 + 50 + 20
+    assert list(df.columns) == tickers[:-1]
+    assert df["T0.TO"].tolist() == [10.0, 11.0]
+    assert cache.is_miss("lseg", "price", tickers[-1], max_age_days=7)
+    assert len(fake_ld.data_calls) == 3  # currency metadata, also batched
+    assert cache.get_classification("T5.TO", 7, provider="lseg")["currency"] == "CAD"
+
+    # Second run: everything served from cache or skipped as a known miss.
+    calls = len(fake_ld.history_calls)
+    source.get_prices(tickers, date(2026, 1, 1), date(2026, 1, 5))
+    assert len(fake_ld.history_calls) == calls
+
+
+def test_failed_chunk_falls_back_to_one_request_per_ric(tmp_path, monkeypatch):
+    tickers = ["A.TO", "B.TO", "C.TO"]
+    fake_ld = _BatchLD(known=["A.TO", "B.TO"], fail_batches=True)
+    source, cache = _source_with_cache(tmp_path, monkeypatch, fake_ld)
+    df = source.get_prices(tickers, date(2026, 1, 1), date(2026, 1, 5))
+    assert list(df.columns) == ["A.TO", "B.TO"]
+    assert [c["universe"] for c in fake_ld.history_calls[-3:]] == tickers
+    assert cache.is_miss("lseg", "price", "C.TO", max_age_days=7)
+
+
+def test_chain_makes_one_primary_call_and_uses_the_pricing_providers_currency():
+    class _Primary:
+        def __init__(self):
+            self.calls = []
+
+        def get_prices(self, tickers, start, end):
+            self.calls.append(list(tickers))
+            return pd.DataFrame({"AAA.TO": [1.0]}, index=[pd.Timestamp(start)])
+
+        def get_classification(self, ticker):
+            return {"currency": "COP" if ticker == "NVDA" else "CAD"}
+
+        def close(self):
+            return None
+
+    class _Yahoo(_BatchFallback):
+        def get_classification(self, ticker):
+            return {"currency": "USD"}
+
+    primary = _Primary()
+    chain = ProviderChain(primary, _Yahoo({"NVDA"}), IdentifierMap())
+    df = chain.get_prices(["AAA.TO", "NVDA"], date(2026, 1, 1), date(2026, 1, 1))
+    assert primary.calls == [["AAA.TO", "NVDA"]]
+    assert list(df.columns) == ["AAA.TO", "NVDA"]
+    assert chain.price_currency("NVDA") == "USD"  # not LSEG's COP listing
+    assert chain.price_currency("AAA.TO") == "CAD"

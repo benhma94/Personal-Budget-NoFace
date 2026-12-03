@@ -86,13 +86,18 @@ def _xml_escape(text: str) -> str:
 
 def _resolve_journal_part(zf: zipfile.ZipFile) -> str:
     """Find the worksheet XML part for the sheet named 'Journal'."""
+    return _resolve_sheet_part(zf, "Journal")
+
+
+def _resolve_sheet_part(zf: zipfile.ZipFile, sheet_name: str) -> str:
+    """Find the worksheet XML part for the sheet named `sheet_name`."""
     workbook_xml = zf.read("xl/workbook.xml").decode("utf-8")
-    match = re.search(r'<sheet [^>]*name="Journal"[^>]*/>', workbook_xml)
+    match = re.search(rf'<sheet [^>]*name="{re.escape(sheet_name)}"[^>]*/>', workbook_xml)
     if not match:
-        raise ValueError("workbook.xml has no sheet named 'Journal'")
+        raise ValueError(f"workbook.xml has no sheet named {sheet_name!r}")
     rid_match = re.search(r'r:id="([^"]+)"', match.group(0))
     if not rid_match:
-        raise ValueError("Journal <sheet> element has no r:id")
+        raise ValueError(f"{sheet_name} <sheet> element has no r:id")
     rid = rid_match.group(1)
 
     rels_xml = zf.read("xl/_rels/workbook.xml.rels").decode("utf-8")
@@ -455,6 +460,127 @@ def _write_update(workbook_path: Path, row_number: int, line: JournalLine) -> No
 
         replacements = {
             journal_part: updated_sheet,
+            "xl/sharedStrings.xml": updated_shared,
+            "xl/_rels/workbook.xml.rels": updated_rels,
+            "[Content_Types].xml": updated_content_types,
+            "xl/workbook.xml": updated_workbook,
+        }
+        _write_zip_with_replacements(src, tmp_path, replacements)
+
+    tmp_path.replace(workbook_path)
+
+
+def append_ledger_account(
+    workbook_path: str | Path,
+    name: str,
+    opening_balance: float = 0.0,
+    *,
+    backup_dir: str | Path | None = None,
+) -> Path:
+    """Append `name` with `opening_balance` as a new row in Ledger!A:B,
+    backing up the workbook first. Returns the backup path so a caller can
+    roll back if a follow-up step (e.g. the profile update) fails."""
+    name = name.strip()
+    if not name:
+        raise ValueError("account name is required")
+    workbook_path = Path(workbook_path)
+    if not workbook_path.is_file():
+        raise FileNotFoundError(f"workbook not found: {workbook_path}")
+
+    _check_not_locked(workbook_path)
+
+    existing = {account.casefold() for account in read_ledger_accounts(workbook_path)}
+    if name.casefold() in existing:
+        raise ValueError(f"{name!r} is already in Ledger!A:A")
+
+    backup_dir = Path(backup_dir) if backup_dir else workbook_path.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    backup_path = backup_dir / f"{workbook_path.stem}.{stamp}{workbook_path.suffix}"
+    shutil.copy2(workbook_path, backup_path)
+
+    try:
+        _write_ledger_row(workbook_path, name, opening_balance)
+    except Exception:
+        shutil.copy2(backup_path, workbook_path)
+        raise
+
+    try:
+        names = read_ledger_accounts(workbook_path)
+        if not names or names[-1] != name:
+            raise VerificationError
+    except Exception:
+        shutil.copy2(backup_path, workbook_path)
+        raise VerificationError(
+            "new Ledger row did not read back correctly; workbook restored from backup"
+        ) from None
+
+    return backup_path
+
+
+def _write_ledger_row(workbook_path: Path, name: str, opening_balance: float) -> None:
+    tmp_path = workbook_path.with_suffix(workbook_path.suffix + ".tmp")
+
+    with zipfile.ZipFile(workbook_path, "r") as src:
+        ledger_part = _resolve_sheet_part(src, "Ledger")
+        sheet_xml = src.read(ledger_part).decode("utf-8")
+        shared_strings_xml = src.read("xl/sharedStrings.xml").decode("utf-8")
+        content_types_xml = src.read("[Content_Types].xml").decode("utf-8")
+        rels_xml = src.read("xl/_rels/workbook.xml.rels").decode("utf-8")
+        workbook_xml = src.read("xl/workbook.xml").decode("utf-8")
+
+        rows = re.findall(r'<row r="(\d+)"(?:[^>]*/>|[^>]*>(.*?)</row>)', sheet_xml, re.S)
+        last_row = max((int(number) for number, _ in rows), default=2)
+        new_row = max(last_row, 2) + 1
+
+        # Match the formatting of the last account row already in the sheet.
+        last_cells = rows[-1][1] if rows else ""
+        styles = {}
+        for column in ("A", "B"):
+            cell = re.search(rf'<c r="{column}\d+"([^>]*)', last_cells)
+            style = re.search(r's="(\d+)"', cell.group(1)) if cell else None
+            styles[column] = f' s="{style.group(1)}"' if style else ""
+
+        existing_strings, string_index = _parse_shared_strings(shared_strings_xml)
+        new_strings: list[str] = []
+        name_idx = _shared_string_index(name, string_index, new_strings, len(existing_strings))
+        row_xml = (
+            f'<row r="{new_row}" spans="1:2">'
+            f'<c r="A{new_row}"{styles["A"]} t="s"><v>{name_idx}</v></c>'
+            f'<c r="B{new_row}"{styles["B"]}><v>{_format_number(opening_balance)}</v></c>'
+            "</row>"
+        )
+        if "</sheetData>" in sheet_xml:
+            updated_sheet = sheet_xml.replace("</sheetData>", row_xml + "</sheetData>", 1)
+        else:
+            updated_sheet = sheet_xml.replace("<sheetData/>", f"<sheetData>{row_xml}</sheetData>", 1)
+        updated_sheet = re.sub(
+            r'<dimension ref="([A-Z]+\d+):([A-Z]+)(\d+)"\s*/>',
+            lambda m: f'<dimension ref="{m.group(1)}:{m.group(2)}{max(int(m.group(3)), new_row)}"/>',
+            updated_sheet,
+            count=1,
+        )
+
+        updated_shared = re.sub(
+            r'count="(\d+)"',
+            lambda m: f'count="{int(m.group(1)) + 1}"',
+            shared_strings_xml,
+            count=1,
+        )
+        if new_strings:
+            updated_shared = updated_shared.replace("</sst>", _si_xml(name) + "</sst>", 1)
+            updated_shared = re.sub(
+                r'uniqueCount="(\d+)"',
+                lambda m: f'uniqueCount="{int(m.group(1)) + 1}"',
+                updated_shared,
+                count=1,
+            )
+
+        updated_content_types, updated_rels, updated_workbook = _invalidate_cached_formulas(
+            content_types_xml, rels_xml, workbook_xml
+        )
+        replacements = {
+            ledger_part: updated_sheet,
             "xl/sharedStrings.xml": updated_shared,
             "xl/_rels/workbook.xml.rels": updated_rels,
             "[Content_Types].xml": updated_content_types,

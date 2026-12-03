@@ -17,9 +17,15 @@ window.HubPortfolio = (() => {
   let D = null;
   let wired = false;
   let pollTimer = null;
-  let returnWindowChart = null, valueChart = null, allocChart = null;
+  let returnWindowChart = null, valueChart = null, allocChart = null, accountChart = null;
   let sortCol = 'value_cad', sortAsc = false;
+  // Holdings pagination; the chosen page size is remembered in this browser.
+  const PAGE_SIZE_KEY = 'pf-holdings-page-size';
+  let pageSize = localStorage.getItem(PAGE_SIZE_KEY) || '20', page = 0;
   let dailyReturnRows = [];
+  let overrides = [];      // manual CAD prices from the workbook's PriceOverrides sheet
+  let overrideDraft = null; // editable copy while the panel is open
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   // ---- rendering (ported from the standalone portfolio_dashboard.html) ----
 
@@ -277,8 +283,11 @@ window.HubPortfolio = (() => {
   }
 
   function renderAccountChart() {
+    // Chart.js 4 throws if a canvas is reused without destroy(); that aborted
+    // renderAll() after a Refresh, before the holdings table was redrawn.
+    if (accountChart) { accountChart.destroy(); accountChart = null; }
     if (D.account_breakdown && D.account_breakdown.length) {
-      new Chart($('account-chart'), {
+      accountChart = new Chart($('account-chart'), {
         type: 'bar',
         data: { labels: D.account_breakdown.map(d => d.account_type), datasets: [{ data: D.account_breakdown.map(d => d.value_cad), backgroundColor: PALETTE, borderRadius: 6 }] },
         options: {
@@ -310,13 +319,24 @@ window.HubPortfolio = (() => {
       : D.total_value_cad;
     const weightBase = selectedAccountTotal || displayedValue;
     $('holdings-summary').textContent = rows.length + (rows.length === 1 ? ' holding · ' : ' holdings · ') + CAD.format(displayedValue);
+    const size = pageSize === 'all' ? rows.length || 1 : Number(pageSize);
+    const pages = Math.max(1, Math.ceil(rows.length / size));
+    page = Math.min(page, pages - 1);
+    const first = page * size;
+    const pageRows = rows.slice(first, first + size);
+    $('holdings-pager').hidden = pages <= 1;
+    $('holdings-page-info').textContent =
+      `${first + 1}–${first + pageRows.length} of ${rows.length} · page ${page + 1} of ${pages}`;
+    $('holdings-prev').disabled = page === 0;
+    $('holdings-next').disabled = page >= pages - 1;
     const tbody = $('holdings-body');
     tbody.innerHTML = '';
-    for (const p of rows) {
+    for (const p of pageRows) {
       const gc = gainClass(p.accrued_gain_cad);
       const tr = document.createElement('tr');
       tr.innerHTML =
-        '<td><span class="ticker-badge">' + p.ticker + '</span></td>' +
+        '<td><span class="ticker-badge">' + p.ticker + '</span>' +
+          (overrides.some(o => o.ticker === p.ticker) ? '<span class="manual-tag" title="Manual price from Manual prices">manual</span>' : '') + '</td>' +
         '<td><span class="name-cell" title="' + p.name + '">' + p.name + '</span></td>' +
         '<td class="right">' + p.units.toFixed(4) + '</td>' +
         '<td class="right">' + CAD2.format(p.price_cad) + '</td>' +
@@ -381,15 +401,106 @@ window.HubPortfolio = (() => {
       tab.classList.add('active');
       renderAlloc(tab.dataset.key);
     });
-    $('account-filter').addEventListener('change', renderTable);
+    $('account-filter').addEventListener('change', () => { page = 0; renderTable(); });
     document.querySelector('#holdings-table thead').addEventListener('click', e => {
       const th = e.target.closest('[data-col]');
       if (!th) return;
       const col = th.dataset.col;
       if (sortCol === col) sortAsc = !sortAsc; else { sortCol = col; sortAsc = false; }
+      page = 0;
       renderTable();
     });
+    const sizeSelect = $('holdings-page-size');
+    if (![...sizeSelect.options].some(o => o.value === pageSize)) pageSize = '20';
+    sizeSelect.value = pageSize;
+    sizeSelect.addEventListener('change', () => {
+      pageSize = sizeSelect.value;
+      localStorage.setItem(PAGE_SIZE_KEY, pageSize);
+      page = 0;
+      renderTable();
+    });
+    $('holdings-prev').addEventListener('click', () => { page -= 1; renderTable(); });
+    $('holdings-next').addEventListener('click', () => { page += 1; renderTable(); });
     $('pf-refresh').addEventListener('click', startRefresh);
+    $('pf-overrides-toggle').addEventListener('click', () => {
+      if (overrideDraft) closeOverrides(); else openOverrides();
+    });
+    const panel = $('pf-overrides');
+    panel.addEventListener('input', e => {
+      const tr = e.target.closest('tr[data-i]');
+      if (tr && e.target.dataset.key) overrideDraft[+tr.dataset.i][e.target.dataset.key] = e.target.value;
+    });
+    panel.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === 'remove') { overrideDraft.splice(+btn.closest('tr').dataset.i, 1); renderOverrides(); }
+      else if (action === 'add') { overrideDraft.push({ticker:'', price:'', note:'', updated:''}); renderOverrides(); }
+      else if (action === 'cancel') closeOverrides();
+      else if (action === 'save') saveOverrides();
+    });
+  }
+
+  // ---- manual prices (PriceOverrides sheet) ----
+  async function loadOverrides() {
+    try {
+      const res = await fetch('/api/portfolio/price-overrides');
+      const data = await res.json();
+      overrides = res.ok ? data.overrides || [] : [];
+    } catch (e) { overrides = []; }
+    $('pf-overrides-toggle').textContent = `Manual prices (${overrides.length})`;
+  }
+
+  function openOverrides() {
+    overrideDraft = overrides.map(o => ({...o, price: String(o.price)}));
+    if (!overrideDraft.length) overrideDraft.push({ticker:'', price:'', note:'', updated:''});
+    $('pf-overrides').hidden = false;
+    renderOverrides();
+  }
+
+  function closeOverrides(message) {
+    overrideDraft = null;
+    $('pf-overrides').hidden = !message;
+    $('pf-overrides').innerHTML = message ? '<div class="overrides-msg">' + esc(message) + '</div>' : '';
+  }
+
+  function renderOverrides(error) {
+    $('pf-overrides').innerHTML =
+      '<div class="overrides-help">Holdings no provider can price use these CAD prices. Changes apply on the next Refresh.</div>' +
+      '<table class="overrides-table"><thead><tr><th>Ticker</th><th class="right">Price (CAD)</th><th>Note</th><th>Updated</th><th></th></tr></thead><tbody>' +
+      overrideDraft.map((o, i) =>
+        '<tr data-i="' + i + '">' +
+        '<td><input data-key="ticker" value="' + esc(o.ticker) + '" size="8" aria-label="Ticker"></td>' +
+        '<td class="right"><input data-key="price" value="' + esc(o.price) + '" inputmode="decimal" size="9" aria-label="Price in CAD"></td>' +
+        '<td><input data-key="note" value="' + esc(o.note) + '" size="22" aria-label="Note"></td>' +
+        '<td class="muted">' + esc(o.updated || '—') + '</td>' +
+        '<td><button type="button" class="overrides-link" data-action="remove" title="Remove">×</button></td></tr>'
+      ).join('') +
+      '</tbody></table>' +
+      '<div class="overrides-actions">' +
+      '<button type="button" class="overrides-link" data-action="add">+ Add</button>' +
+      '<span class="overrides-error">' + esc(error || '') + '</span>' +
+      '<button type="button" class="overrides-link" data-action="cancel">Cancel</button>' +
+      '<button type="button" class="overrides-save" data-action="save">Save</button></div>';
+  }
+
+  async function saveOverrides() {
+    const rows = overrideDraft
+      .filter(o => o.ticker.trim() || String(o.price).trim())
+      .map(o => ({ticker: o.ticker.trim(), price: Number(String(o.price).replace(/[$,\s]/g, '')), note: o.note || ''}));
+    try {
+      const res = await fetch('/api/portfolio/price-overrides', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({overrides: rows}),
+      });
+      const data = await res.json();
+      if (!res.ok) { renderOverrides(data.error || 'Save failed.'); return; }
+      overrides = data.overrides || [];
+      $('pf-overrides-toggle').textContent = `Manual prices (${overrides.length})`;
+      closeOverrides('Saved — press Refresh from LSEG to revalue.');
+      if (D) renderTable();
+    } catch (e) {
+      renderOverrides('Lost contact with the server: ' + e.message);
+    }
   }
 
   // ---- refresh action ----
@@ -441,6 +552,7 @@ window.HubPortfolio = (() => {
     const res = await fetch('/api/portfolio/payload');
     const data = await res.json();
     if (!wired) { wire(); wired = true; }
+    await loadOverrides();
     if (!data.payload) {
       $('pf-empty').style.display = '';
       $('pf-content').style.display = 'none';

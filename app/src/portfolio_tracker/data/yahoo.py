@@ -2,19 +2,21 @@
 
 Caching strategy:
 - Past-date prices/FX never expire (market close is immutable).
-- Today is always refetched.
+- A cached series whose last close is more than MAX_TRAILING_GAP_DAYS before
+  the requested end is refetched, so recent closes are picked up.
 - Classifications expire per `classification_ttl_days`.
 """
 from __future__ import annotations
 
 import warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
 
 from portfolio_tracker.data.base import DataSource, FundSnapshot
-from portfolio_tracker.data.cache import Cache
+from portfolio_tracker.data.cache import MAX_TRAILING_GAP_DAYS, Cache
 
 
 class YahooDataSource(DataSource):
@@ -39,7 +41,8 @@ class YahooDataSource(DataSource):
 
         for t in tickers:
             cached = self.cache.get_prices(
-                t, start, end, provider="yahoo", max_edge_gap_days=7
+                t, start, end, provider="yahoo", max_edge_gap_days=7,
+                max_trailing_gap_days=MAX_TRAILING_GAP_DAYS,
             ) if self.cache else None
             if cached is not None:
                 results[t] = cached
@@ -58,16 +61,16 @@ class YahooDataSource(DataSource):
                     group_by="ticker",
                 )
 
-            for t in to_fetch:
-                series = self._extract_adj_close(df, t)
-                if series.empty:
-                    raise KeyError(f"No price data for {t} between {start} and {end}")
-                if self.cache:
-                    ccy = self._get_currency(t)
-                    self.cache.put_prices(t, series, currency=ccy, provider="yahoo")
-                results[t] = series
+            fetched = {t: self._extract_adj_close(df, t) for t in to_fetch}
+            fetched = {t: s for t, s in fetched.items() if not s.empty}
+            if self.cache:
+                self.prefetch_classifications(list(fetched))
+                for t, series in fetched.items():
+                    self.cache.put_prices(t, series, currency=self._get_currency(t), provider="yahoo")
+            results.update(fetched)
 
-        return pd.DataFrame({t: results[t] for t in tickers})
+        # Tickers Yahoo has no data for are left out; callers check for them.
+        return pd.DataFrame({t: results[t] for t in tickers if t in results})
 
     @staticmethod
     def _extract_adj_close(df: pd.DataFrame, ticker: str) -> pd.Series:
@@ -95,7 +98,8 @@ class YahooDataSource(DataSource):
     def get_fx(self, base, quote, start, end):
         pair = f"{base}{quote}"
         cached = self.cache.get_fx(
-            pair, start, end, provider="yahoo", max_edge_gap_days=7
+            pair, start, end, provider="yahoo", max_edge_gap_days=7,
+            max_trailing_gap_days=MAX_TRAILING_GAP_DAYS,
         ) if self.cache else None
         if cached is not None:
             return cached
@@ -128,17 +132,43 @@ class YahooDataSource(DataSource):
             if cached:
                 return cached
 
+        payload = self._fetch_classification(ticker)
+        if self.cache:
+            self.cache.put_classification(ticker, payload, provider="yahoo")
+        return payload
+
+    def _fetch_classification(self, ticker: str) -> dict:
         info = self._yf.Ticker(ticker).info or {}
-        payload = {
+        return {
             "quote_type": info.get("quoteType", "") or "",
             "country": info.get("country", "") or "",
             "sector": info.get("sector", "") or "",
             "currency": info.get("currency", "") or "",
             "long_name": info.get("longName", "") or "",
         }
-        if self.cache:
-            self.cache.put_classification(ticker, payload, provider="yahoo")
-        return payload
+
+    def prefetch_classifications(self, tickers: list[str], workers: int = 8) -> None:
+        """Fill the classification cache for uncached tickers in parallel.
+
+        Each lookup is a separate slow HTTP call. Only the network part runs
+        in threads; the SQLite connection is written from this thread.
+        """
+        if not self.cache:
+            return
+        todo = [
+            t for t in dict.fromkeys(tickers)
+            if not self.cache.get_classification(t, self.classification_ttl_days, provider="yahoo")
+        ]
+        if len(todo) < 2:
+            return
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(self._fetch_classification, t): t for t in todo}
+            for future in as_completed(futures):
+                try:
+                    payload = future.result()
+                except Exception:
+                    continue  # left uncached; get_classification retries and raises as before
+                self.cache.put_classification(futures[future], payload, provider="yahoo")
 
     def _get_currency(self, ticker: str) -> str:
         return self.get_classification(ticker).get("currency") or "USD"

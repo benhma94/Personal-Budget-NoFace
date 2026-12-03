@@ -439,3 +439,121 @@ def test_post_manual_row_is_editable_as_a_posted_row(app):
     )
 
     assert app.batch_lines(result["batch_id"])[0]["amount"] == 15.0
+
+
+# Wealthsimple-style headers: the bank added account_name/tags to the credit
+# card export, which changes the header signature.
+_CC_OLD = "transaction_date,transaction_type,status,merchant,amount,currency,notes,category\n2026-11-01,Purchase,Posted,EXAMPLE MARKET,-10.00,CAD,,\n"
+_CC_NEW = "transaction_date,account_name,transaction_type,status,merchant,amount,currency,notes,category,tags\n2026-11-20,Card,Purchase,Posted,EXAMPLE CAFE,-4.50,CAD,,,\n"
+_CHQ = "transaction_date,transaction_time,account_name,transaction_type,status,payee,amount,currency,notes,tags\n2026-11-02,10:00,Chq,Deposit,Posted,,100.00,CAD,,\n"
+_CC_MAPPING = {"date_col": "transaction_date", "desc_col": "merchant", "amount_col": "amount", "sign": 1}
+_CHQ_MAPPING = {"date_col": "transaction_date", "desc_col": "transaction_type", "amount_col": "amount", "sign": 1}
+
+
+def _save(app, text, filename, account, mapping, *, with_headers=True):
+    sniffed = app.sniff(text, filename)
+    app.save_mapping(
+        sniffed["header_signature"], filename, account, mapping, "%Y-%m-%d",
+        headers=sniffed["headers"] if with_headers else None,
+        filename=filename if with_headers else None,
+    )
+    return sniffed["header_signature"]
+
+
+def test_sniff_recognises_layout_after_columns_added(app):
+    old_sig = _save(app, _CC_OLD, "credit-card-activities-2026-11-01.csv", "Credit Card", _CC_MAPPING)
+    _save(app, _CHQ, "chequing-activities-2026-11-02.csv", "Secondary Checking", _CHQ_MAPPING)
+
+    result = app.sniff(_CC_NEW, "credit-card-activities-2026-11-22.csv")
+
+    assert result["header_signature"] != old_sig
+    assert result["matched_from"] == old_sig
+    # The chequing mapping's columns are all in the new credit header too;
+    # the filename family is what picks the credit card layout.
+    assert result["known_source"]["default_account"] == "Credit Card"
+    assert result["guessed_date_col"] is None
+
+
+def test_changed_layout_matches_by_header_overlap_without_filename(app):
+    old_sig = _save(app, _CC_OLD, "credit-card-activities-2026-11-01.csv", "Credit Card", _CC_MAPPING)
+    _save(app, _CHQ, "chequing-activities-2026-11-02.csv", "Secondary Checking", _CHQ_MAPPING)
+
+    result = app.sniff(_CC_NEW, "renamed.csv")
+
+    assert result["matched_from"] == old_sig
+    assert result["known_source"]["default_account"] == "Credit Card"
+
+
+def test_changed_layout_uses_label_stem_for_legacy_sources(app):
+    # Sources saved before headers/filename were recorded: only the label.
+    old_sig = _save(app, _CC_OLD, "credit-card-activities-2026-08-30.csv", "Credit Card", _CC_MAPPING, with_headers=False)
+    app.store._conn.execute("UPDATE sources SET filename_stem = NULL, headers = NULL")
+    app.store._migrate_source_matching()
+
+    result = app.sniff(_CC_NEW, "credit-card-activities-2026-11-22.csv")
+
+    assert result["matched_from"] == old_sig
+
+
+def test_changed_layout_ambiguous_tie_is_not_matched(app):
+    # Two accounts exported under the same filename with the same columns.
+    simplii = "Date,Transaction Details,Funds Out,Funds In,Balance\n11/01/2026,X,1.00,,\n"
+    split = {"date_col": "Date", "desc_col": "Transaction Details", "out_col": "Funds Out", "in_col": "Funds In"}
+    app.save_mapping("sig-a", "SIMPLII.csv", "Credit Card", split, "%m/%d/%Y", filename="SIMPLII.csv")
+    app.save_mapping("sig-b", "SIMPLII (1).csv", "Cash", split, "%m/%d/%Y", filename="SIMPLII (1).csv")
+
+    result = app.sniff(simplii, "SIMPLII.csv")
+
+    assert result["known_source"] is None
+    assert result["matched_from"] is None
+
+
+def test_changed_layout_equivalent_duplicates_still_match(app):
+    _save(app, _CHQ, "chequing-activities-2026-11-02.csv", "Secondary Checking", _CHQ_MAPPING)
+    app.save_mapping("older-sig", "chequing-activities-2026-11-06.csv", "Secondary Checking", _CHQ_MAPPING,
+                     "%Y-%m-%d", filename="chequing-activities-2026-11-06.csv")
+
+    result = app.sniff(_CHQ.replace(",tags", ",tags,extra"), "chequing-activities-2026-11-22.csv")
+
+    assert result["known_source"]["default_account"] == "Secondary Checking"
+
+
+def test_changed_layout_missing_mapped_column_is_not_matched(app):
+    _save(app, _CC_OLD, "credit-card-activities-2026-11-01.csv", "Credit Card", _CC_MAPPING)
+
+    result = app.sniff(_CC_NEW.replace("merchant", "payee"), "credit-card-activities-2026-11-22.csv")
+
+    assert result["known_source"] is None
+
+
+def test_registering_matched_layout_makes_next_sniff_exact(app):
+    _save(app, _CC_OLD, "credit-card-activities-2026-11-01.csv", "Credit Card", _CC_MAPPING)
+    first = app.sniff(_CC_NEW, "credit-card-activities-2026-11-22.csv")
+    src = first["known_source"]
+    app.save_mapping(first["header_signature"], src["label"], src["default_account"], src["mapping"],
+                     src["date_format"], headers=first["headers"], filename="credit-card-activities-2026-11-22.csv")
+
+    again = app.sniff(_CC_NEW, "credit-card-activities-2026-11-23.csv")
+    assert again["matched_from"] is None
+    assert again["known_source"]["header_signature"] == first["header_signature"]
+    assert app.import_csv(_CC_NEW, header_signature=first["header_signature"])["new"] == 1
+
+
+def test_store_migrates_old_sources_table(tmp_path):
+    import sqlite3
+
+    from journal_entry.store import Store
+
+    db = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE sources (header_signature TEXT PRIMARY KEY, label TEXT NOT NULL,"
+                 " default_account TEXT NOT NULL, mapping TEXT NOT NULL, date_format TEXT NOT NULL)")
+    conn.execute("INSERT INTO sources VALUES ('s1', 'chequing-activities-2026-11-06.csv', 'Cash', ?, '%Y-%m-%d')",
+                 (json.dumps(_CHQ_MAPPING),))
+    conn.commit()
+    conn.close()
+
+    with Store(db) as store:
+        source = store.get_source("s1")
+    assert source["filename_stem"] == "chequing-activities"
+    assert source["headers"] is None

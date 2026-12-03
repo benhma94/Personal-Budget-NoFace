@@ -6,8 +6,9 @@ sheets are overwritten on each run.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable
 
@@ -52,17 +53,19 @@ def read_price_overrides(workbook_path) -> dict[str, dict]:
     """Read the optional PriceOverrides sheet.
 
     Sheet layout:
-        ticker | currency | price | note
+        ticker | currency | price | note | updated (optional)
 
-    Returns {ticker: {currency, price, note}}. Empty dict if the sheet is
+    Returns {ticker: {currency, price, note, updated}}. Empty dict if the sheet is
     missing — overrides are entirely optional.
     """
     wb = load_workbook(workbook_path, data_only=True, read_only=True)
-    if "PriceOverrides" not in wb.sheetnames:
-        return {}
-
-    ws = wb["PriceOverrides"]
-    rows = list(ws.iter_rows(values_only=True))
+    try:
+        if "PriceOverrides" not in wb.sheetnames:
+            return {}
+        rows = list(wb["PriceOverrides"].iter_rows(values_only=True))
+    finally:
+        # Read-only workbooks hold the file open; release it so it can be replaced.
+        wb.close()
     if len(rows) < 2:
         return {}
 
@@ -81,8 +84,52 @@ def read_price_overrides(workbook_path) -> dict[str, dict]:
             "currency": (str(row[idx["currency"]]) if row[idx["currency"]] else "CAD").strip().upper(),
             "price": float(row[idx["price"]]),
             "note": str(row[idx["note"]]) if "note" in idx and row[idx["note"]] else "",
+            "updated": _iso_date(row[idx["updated"]]) if "updated" in idx and len(row) > idx["updated"] else "",
         }
     return out
+
+
+def _iso_date(value) -> str:
+    if value in (None, ""):
+        return ""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value).strip()
+
+
+def write_price_overrides(workbook_path, rows: Iterable[dict], today: date | None = None) -> None:
+    """Replace the PriceOverrides sheet with ``rows`` ({ticker, price, note}).
+
+    Prices are always stored in CAD because the pipeline ignores other
+    currencies. ``updated`` keeps the previous date for an unchanged price and
+    is set to ``today`` for a new or changed one, so the sheet shows how old each
+    manual price is. Every other sheet is left untouched.
+    """
+    workbook_path = Path(workbook_path)
+    previous = read_price_overrides(workbook_path)
+    stamp = (today or date.today()).isoformat()
+
+    wb = load_workbook(workbook_path)
+    if "PriceOverrides" in wb.sheetnames:
+        ws = wb["PriceOverrides"]
+        ws.delete_rows(1, ws.max_row)
+    else:
+        ws = wb.create_sheet("PriceOverrides")
+    ws.append(["ticker", "currency", "price", "note", "updated"])
+    for row in rows:
+        ticker = row["ticker"]
+        price = float(row["price"])
+        old = previous.get(ticker)
+        unchanged = old is not None and old["currency"] == "CAD" and old["price"] == price
+        updated = (old["updated"] or stamp) if unchanged else stamp
+        ws.append([ticker, "CAD", price, row.get("note") or None, updated])
+
+    # Save beside the original then swap in, so a failed save can't truncate it.
+    tmp = workbook_path.with_name(workbook_path.stem + ".tmp" + workbook_path.suffix)
+    wb.save(tmp)
+    os.replace(tmp, workbook_path)
 
 
 # ----- writing reports -----

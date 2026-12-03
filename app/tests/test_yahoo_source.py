@@ -56,3 +56,41 @@ def test_fund_snapshot_aggregates_top_holdings_without_retaining_constituents():
         "asset_class": "yahoo",
     }
     assert not hasattr(snapshot, "holdings")
+
+
+class _DownloadLibrary:
+    def __init__(self, frame):
+        self.frame = frame
+        self.info_calls = []
+
+    def download(self, tickers, **_kwargs):
+        return self.frame
+
+    def Ticker(self, ticker):
+        self.info_calls.append(ticker)
+        return SimpleNamespace(info={"currency": "USD", "quoteType": "EQUITY"})
+
+
+def test_get_prices_omits_empty_tickers_and_prefetches_classifications(tmp_path):
+    from datetime import date
+
+    from portfolio_tracker.data.cache import Cache
+
+    index = pd.to_datetime(["2026-01-02", "2026-01-05"])
+    frame = pd.concat(
+        {
+            "AAA": pd.DataFrame({"Close": [1.0, 2.0]}, index=index),
+            "BBB": pd.DataFrame({"Close": [3.0, 4.0]}, index=index),
+            "ZZZ": pd.DataFrame({"Close": [float("nan")] * 2}, index=index),
+        },
+        axis=1,
+    )
+    source = object.__new__(YahooDataSource)
+    source.cache = Cache(tmp_path / "cache.sqlite")
+    source.classification_ttl_days = 7
+    source._yf = _DownloadLibrary(frame)
+
+    df = source.get_prices(["AAA", "BBB", "ZZZ"], date(2026, 1, 2), date(2026, 1, 5))
+    assert list(df.columns) == ["AAA", "BBB"]
+    assert sorted(source._yf.info_calls) == ["AAA", "BBB"]  # once each, via the prefetch
+    assert source.cache.get_classification("AAA", 7, provider="yahoo")["currency"] == "USD"

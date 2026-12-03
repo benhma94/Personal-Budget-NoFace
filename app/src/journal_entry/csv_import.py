@@ -7,6 +7,12 @@ credit columns) and which account the file belongs to; that mapping is
 saved in the store and reused automatically on later imports with the
 same signature.
 
+Banks sometimes add columns to an export (Wealthsimple has added
+`account_name` / `tags`), which changes the signature. The app then falls
+back to a saved layout whose mapped columns are all still present, using
+`filename_stem` (the filename minus dates and copy suffixes) and header
+overlap to choose between candidates.
+
 Every parsed row gets a `fingerprint` — a hash of account + date + amount +
 description — so re-importing an overlapping statement is a no-op.
 """
@@ -70,6 +76,35 @@ def sniff_headers(text: str) -> list[str]:
 def header_signature(headers: Iterable[str]) -> str:
     normalized = "|".join(h.strip() for h in headers)
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+
+
+_COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
+_DATE_TOKEN_RE = re.compile(r"\d{4}[-_.]?\d{2}[-_.]?\d{2}|\d{1,2}[-_.]\d{1,2}[-_.]\d{2,4}")
+_STEM_SEPARATORS = " -_."
+
+
+def filename_stem(name: str | None) -> str | None:
+    """A filename reduced to its stable "family" part.
+
+    Drops the extension, a browser copy suffix like " (1)", and date tokens,
+    so `credit-card-activities-2026-11-22 (1).csv` -> `credit-card-activities`.
+    Returns None when nothing meaningful is left.
+    """
+    if not name:
+        return None
+    stem = name.strip().lower()
+    if "." in stem:
+        stem = stem.rsplit(".", 1)[0]
+    stem = _COPY_SUFFIX_RE.sub("", stem)
+    stem = _DATE_TOKEN_RE.sub("", stem)
+    stem = re.sub(r"[ \-_.]{2,}", lambda m: m.group(0)[0], stem).strip(_STEM_SEPARATORS)
+    return stem or None
+
+
+def mapping_columns(mapping: dict) -> set[str]:
+    """Columns a saved mapping needs to find in a CSV."""
+    keys = ("date_col", "desc_col", "amount_col", "out_col", "in_col")
+    return {mapping[k] for k in keys if mapping.get(k)}
 
 
 _DATE_HEADER_RE = re.compile(r"date", re.IGNORECASE)

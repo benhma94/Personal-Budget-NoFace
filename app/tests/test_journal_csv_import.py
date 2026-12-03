@@ -8,7 +8,9 @@ from journal_entry.csv_import import (
     compute_fingerprint,
     guess_date_column,
     guess_date_format,
+    filename_stem,
     header_signature,
+    mapping_columns,
     parse_csv,
     preview_date_parses,
     sample_column_values,
@@ -227,3 +229,25 @@ def test_preview_date_parses_reports_matches_and_mismatches():
 
 def test_preview_date_parses_empty_samples_returns_empty_list():
     assert preview_date_parses([], "%Y-%m-%d") == []
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("credit-card-activities-2026-11-22.csv", "credit-card-activities"),
+        ("credit-card-activities-2026-09-13 (1).csv", "credit-card-activities"),
+        ("chequing-activities-2026-11-06.csv", "chequing-activities"),
+        ("SIMPLII (1).csv", "simplii"),
+        ("statement_20261122.csv", "statement"),
+        ("2026-11-22.csv", None),
+        (None, None),
+        ("", None),
+    ],
+)
+def test_filename_stem_drops_dates_and_copy_suffixes(name, expected):
+    assert filename_stem(name) == expected
+
+
+def test_mapping_columns_single_and_split():
+    assert mapping_columns({"date_col": "D", "desc_col": "X", "amount_col": "A", "sign": 1}) == {"D", "X", "A"}
+    assert mapping_columns({"date_col": "D", "desc_col": "X", "out_col": "O", "in_col": "I"}) == {"D", "X", "O", "I"}

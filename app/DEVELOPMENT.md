@@ -102,13 +102,14 @@ desktop) and `-Force` (rebuild the runtime even if it looks current).
 The shortcut, Windows executable, and installer use `src\finance_hub\assets\noface.ico`,
 a multi-size Windows export of the N mark in `shell.html`. When changing the SVG
 branding, update this icon too. Setup refreshes a local copy in
-`%LOCALAPPDATA%\NoFace\noface.ico` on every run; rerun with `-Desktop` to refresh
+`%LOCALAPPDATA%\NOFACE Runtime\noface.ico` on every run; rerun with `-Desktop` to refresh
 an existing desktop shortcut's icon.
 
 - **Runtime.** The first run builds the runtime once, in `app\.runtime\` inside the
   project folder (so on the share). Only that build needs `uv`. Each PC then
-  mirrors it to `%LOCALAPPDATA%\NoFace\runtime` so startup is fast and doesn't
-  load packages over the network. `app\.runtime\` and `NoFace.lnk` are machine-built
+  mirrors it to `%LOCALAPPDATA%\NOFACE Runtime` so startup is fast and doesn't
+  load packages over the network. (Not `%LOCALAPPDATA%\NoFace`: that is the
+  installed app's folder, which its updates wipe.) `app\.runtime\` and `NoFace.lnk` are machine-built
   and git-ignored.
 - **Dependency changes.** When `uv.lock` changes, rerun `setup.ps1` on one PC to
   rebuild the shared runtime, then once on each other PC. The launcher shows a
@@ -153,7 +154,9 @@ by Git. Report, Budget, Journal, and month close use the same profile, so an
 account classified as an asset or liability keeps that classification across
 the app. The two month-close accounts must be listed under `asset_accounts`.
 The example workbook already matches the synthetic profile; when you rename
-an account or category, update both the workbook and profile.
+an account or category, update both the workbook and profile. New asset and
+liability accounts can be added from the Journal tab's **Accounts** sub-tab,
+which updates both.
 Set `FINANCE_PROFILE_PATH` to an alternative JSON path if you run the app from
 outside the project folder. If no local profile exists, the synthetic example
 profile is used; customize it before relying on reports from a real workbook.
@@ -201,6 +204,10 @@ Open `data/portfolio.xlsx` and maintain the **Config**, **PriceOverrides**, and
 inception date, classification cache TTL, and benchmark blend. InstrumentMap
 maps canonical tickers to LSEG RICs and Yahoo fallback symbols.
 
+PriceOverrides holds manual CAD prices for holdings no provider can price. They
+never update on their own; edit them from **Holdings → Manual prices** on the
+Portfolio tab (which also stamps an `updated` date), then press Refresh.
+
 The benchmark uses direct LSEG indices: `.TRGSPTSE` (S&P/TSX Composite Total
 Return) for Canadian equity, `.SPXTR` (S&P 500 Total Return)
 for U.S. equity, `.FTDLMSXNA` (FTSE Developed All Cap ex North America) for
@@ -239,9 +246,20 @@ uv run --frozen portfolio-tracker --as-of 2026-08-25
 ```
 
 The default run uses cached market data where valid. Pass `--refresh-lseg`
-only when you want to force fresh Lipper allocation snapshots.
+only when you want to force fresh Lipper allocation snapshots. A RIC that LSEG
+can't serve (e.g. an unmapped US stock) is remembered in `cache.sqlite` for 7
+days and goes straight to Yahoo; adding an `InstrumentMap` row with a new RIC
+retries LSEG immediately. LSEG prices and metadata are requested in batches of
+50 RICs. A price's currency always comes from the provider that supplied the
+price, and a holding whose currency has no FX rate is reported as unpriceable
+instead of failing the run. The run log prints how long each stage took.
 
-Each run reads the newest `data/activities-export-*.csv`, updates these five
+Each run merges every `data/activities-export-*.csv` (oldest first; an
+activity already in an earlier file is skipped), so an import can be a short
+recent export rather than the full history. Same-day imports are saved as
+`activities-export-YYYY-MM-DD-2.csv` and so on, never overwritten. If
+Wealthsimple later corrects or removes an activity, the old copy stays in the
+older files: re-export the full history and delete the older files. The run then updates these five
 `Report_*` sheets in `data/portfolio.xlsx`, and caches the dashboard payload to
 `data/portfolio_payload.json` (read by the hub's Portfolio tab):
 
@@ -331,7 +349,11 @@ Excel; close it there first if it's open.
 - **Import** — drop a bank CSV in. The first time a bank's column layout is
   seen, you map its Date/Description/Amount (or separate money-out/money-in)
   columns and pick which account it belongs to; that mapping is remembered by
-  the file's header row and reused automatically afterward. Already-imported
+  the file's header row and reused automatically afterward. If the bank later
+  adds columns, the saved layout is still reused when its mapped columns are
+  present and the filename family (name minus dates, e.g.
+  `credit-card-activities`) or most headers match; ambiguous cases fall back to
+  the mapping form. Already-imported
   rows (matched by account + date + amount + description) are skipped and
   reported, so re-uploading an overlapping statement is safe. A separate
   **Portfolio transactions** box on the same sub-tab takes the Wealthsimple
@@ -364,6 +386,13 @@ Excel; close it there first if it's open.
   immediately through the same backup-and-verify path. It is recorded as a
   batch, so it appears under Recent batches, where it can be edited or deleted.
 - **Rules** — view, add, and delete the learned merchant → category rules.
+- **Accounts** — lists every Ledger account and category with its type, and
+  adds a new asset or liability account (name, type, opening balance). Adding
+  one appends a row to the Ledger sheet through the same backup-and-verify
+  path as posting, then adds the name to `asset_accounts` or
+  `liability_accounts` in your local profile (creating `data/profile.json` if
+  needed). The account is usable at once, with no restart. Income and expense
+  categories still have to be added by hand (Ledger, Budget rows, and profile).
 
 An optional `data/merchant_seed_rules.json` can initialize rules in a new
 Journal database. It contains a JSON list of `[pattern, category, note]`

@@ -8,7 +8,7 @@ param(
 
 # One-time (and after dependency changes) setup for NOFACE on this PC:
 #   1. build the shared runtime in <repo>\app\.runtime (only when uv.lock/.python-version changed)
-#   2. mirror it to %LOCALAPPDATA%\NoFace\runtime so Python imports from local disk
+#   2. mirror it to %LOCALAPPDATA%\NOFACE Runtime so Python imports from local disk
 #   3. put the NAS host in this user's Local Intranet zone (no security prompts)
 #   4. (re)create <repo>\NoFace.lnk
 # Run with: powershell -ExecutionPolicy Bypass -File app\setup.ps1 [-Desktop] [-Force]
@@ -20,7 +20,9 @@ $root = $PSScriptRoot
 $repoRoot = Split-Path -Parent $root
 $runtime = Join-Path $root '.runtime'
 $nasStampFile = Join-Path $runtime 'stamp.txt'
-$local = Join-Path $env:LOCALAPPDATA 'NoFace\runtime'
+# Not in %LOCALAPPDATA%\NoFace: paths are case-insensitive, so that is the
+# installed app's Velopack folder (%LOCALAPPDATA%\NOFACE), which updates wipe.
+$local = Join-Path $env:LOCALAPPDATA 'NOFACE Runtime'
 $localStampFile = Join-Path $local 'stamp.txt'
 
 function Write-Step([string]$message) {
@@ -228,17 +230,17 @@ $lnkPath = Join-Path $repoRoot 'NoFace.lnk'
 Write-Step "Creating $lnkPath"
 # Keep the icon on local disk, like the runtime, so Explorer need not load it
 # from the share. Icons are refreshed even when the dependency stamp is current.
-$iconPath = Join-Path $env:LOCALAPPDATA 'NoFace\noface.ico'
+$iconPath = Join-Path $local 'noface.ico'
 Copy-Item -LiteralPath (Join-Path $root 'src\finance_hub\assets\noface.ico') -Destination $iconPath -Force
 # Literal env var so the same .lnk resolves to each user's own local mirror.
-$pythonw = '%LOCALAPPDATA%\NoFace\runtime\python\pythonw.exe'
+$pythonw = '%LOCALAPPDATA%\NOFACE Runtime\python\pythonw.exe'
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($lnkPath)
 $shortcut.TargetPath = $pythonw
 $shortcut.Arguments = 'launch.pyw'
 $shortcut.WorkingDirectory = $root
 $shortcut.Description = 'NOFACE'
-$shortcut.IconLocation = '%LOCALAPPDATA%\NoFace\noface.ico,0'
+$shortcut.IconLocation = '%LOCALAPPDATA%\NOFACE Runtime\noface.ico,0'
 $shortcut.Save()
 [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
 

@@ -81,6 +81,8 @@
 .view-budget .account-row { display: flex; justify-content: space-between; gap: 15px; padding: 7px 0; border-bottom: 1px solid rgba(41,51,72,.55); font-size: 12px; }
 .view-budget .account-row span:first-child { color: var(--muted); }
 .view-budget .drill-link { border: 0; border-bottom: 1px dotted currentColor; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* Buttons center text by default; long account names wrap on narrow screens. */
+.view-budget .account-row .drill-link, .view-budget td:first-child > .drill-link { text-align: left; }
 
 .view-budget .tx-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(4,8,15,.68); }
 .view-budget .tx-drawer { position: absolute; top: 0; right: 0; width: min(1100px,96vw); height: 100%; overflow: hidden; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -18px 0 45px rgba(0,0,0,.35); }

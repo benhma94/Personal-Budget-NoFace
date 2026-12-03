@@ -14,6 +14,7 @@ import contextlib
 import csv
 import io
 import json
+import math
 import os
 import threading
 from datetime import date, datetime, timezone
@@ -98,19 +99,27 @@ def detect_portfolio_format(headers: list[str]) -> str | None:
     return None
 
 
-def preview_portfolio_import(text: str) -> dict[str, Any]:
-    """Parse an uploaded portfolio CSV and summarise what the pipeline will see."""
+def preview_portfolio_import(text: str, data_dir: str | Path | None = None) -> dict[str, Any]:
+    """Parse an uploaded portfolio CSV and summarise what the pipeline will see.
+
+    With `data_dir`, also count `new_rows`: activities the exports already
+    saved there don't contain (the pipeline merges all of them).
+    """
     headers = next(csv.reader(io.StringIO(text)), [])
     fmt = detect_portfolio_format(headers)
     if fmt is None:
         raise ValueError(
             "Unrecognised portfolio file — only Wealthsimple activities exports are supported"
         )
-    from portfolio_tracker.io_csv import read_wealthsimple_csv  # deferred: heavy import
+    from portfolio_tracker.io_csv import (  # deferred: heavy import
+        count_new_rows,
+        export_files,
+        read_wealthsimple_csv,
+    )
 
     df, warnings = read_wealthsimple_csv(io.StringIO(text))
     dates = df["date"]
-    return {
+    summary = {
         "format": fmt,
         "rows": len(df),
         "first_date": dates.min().date().isoformat() if len(df) else None,
@@ -119,24 +128,82 @@ def preview_portfolio_import(text: str) -> dict[str, Any]:
         "skipped": len(warnings),
         "warnings": warnings[:20],
     }
+    if data_dir is not None:
+        summary["new_rows"] = count_new_rows(export_files(data_dir), io.StringIO(text))
+    return summary
 
 
 def save_portfolio_import(text: str, data_dir: str | Path, today: date | None = None) -> dict[str, Any]:
     """Validate the upload and save it where the pipeline auto-detects it.
 
-    portfolio_tracker.cli._load_transactions reads the newest
-    activities-export-*.csv by filename next to the workbook, so naming the
-    file by today's date makes this upload the one the next Refresh uses.
-    A same-day upload replaces the earlier one.
+    portfolio_tracker.cli._load_transactions merges every
+    activities-export-*.csv next to the workbook, skipping activities an
+    earlier file already has, so the upload can be a short recent export.
+    Nothing is overwritten: a second upload on the same day is saved as
+    activities-export-YYYY-MM-DD-2.csv, and so on.
     """
-    summary = preview_portfolio_import(text)
     data_dir = Path(data_dir)
-    target = data_dir / f"activities-export-{(today or date.today()).isoformat()}.csv"
+    summary = preview_portfolio_import(text, data_dir)
+    day = (today or date.today()).isoformat()
+    target = data_dir / f"activities-export-{day}.csv"
+    n = 2
+    while target.exists():
+        target = data_dir / f"activities-export-{day}-{n}.csv"
+        n += 1
     tmp = target.with_suffix(".csv.tmp")
     with tmp.open("w", encoding="utf-8", newline="") as fh:
         fh.write(text)
     os.replace(tmp, target)
     return {**summary, "saved_as": target.name}
+
+
+def list_price_overrides(workbook_path: str | Path) -> dict[str, Any]:
+    """Manual CAD prices from the portfolio workbook's PriceOverrides sheet."""
+    from portfolio_tracker.io_excel import read_price_overrides  # deferred: heavy import
+
+    overrides = read_price_overrides(workbook_path) if Path(workbook_path).is_file() else {}
+    return {"overrides": [
+        {"ticker": t, "price": o["price"], "currency": o["currency"], "note": o["note"], "updated": o["updated"]}
+        for t, o in sorted(overrides.items())
+    ]}
+
+
+def save_price_overrides(workbook_path: str | Path, rows: Any) -> dict[str, Any]:
+    """Validate edited overrides and write them back to the workbook."""
+    from portfolio_tracker.io_excel import write_price_overrides  # deferred: heavy import
+
+    if not isinstance(rows, list):
+        raise ValueError("overrides must be a list")
+    clean: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("each override must be an object")
+        ticker = str(row.get("ticker") or "").strip()
+        if not ticker:
+            raise ValueError("every override needs a ticker")
+        if ticker in seen:
+            raise ValueError(f"{ticker} is listed more than once")
+        seen.add(ticker)
+        try:
+            price = float(row.get("price"))
+        except (TypeError, ValueError):
+            raise ValueError(f"{ticker}: price must be a number") from None
+        if not math.isfinite(price) or price <= 0:
+            raise ValueError(f"{ticker}: price must be greater than zero")
+        note = row.get("note") or ""
+        if not isinstance(note, str):
+            raise ValueError(f"{ticker}: note must be text")
+        clean.append({"ticker": ticker, "price": price, "note": note.strip()})
+    if not Path(workbook_path).is_file():
+        raise FileNotFoundError(f"Portfolio workbook not found: {workbook_path}")
+    try:
+        write_price_overrides(workbook_path, clean)
+    except PermissionError:
+        raise RuntimeError(
+            f"Couldn't write {Path(workbook_path).name} - close it in Excel and try again"
+        ) from None
+    return list_price_overrides(workbook_path)
 
 
 def read_cache(payload_path: str | Path) -> dict[str, Any] | None:

@@ -22,6 +22,7 @@ Activity-type mapping (Wealthsimple → standard type):
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -33,8 +34,16 @@ _TICKER_OVERRIDES = SYMBOLS["ticker_overrides"]
 _WS_INTERNAL = SYMBOLS["internal_tickers"]
 
 
-def normalize_ticker(symbol: str) -> str:
-    """Map a Wealthsimple display symbol to a Yahoo-compatible ticker."""
+_EXCHANGE_SUFFIXES = (".TO", ".V", ".NE", ".CN")
+
+
+def normalize_ticker(symbol: str, us_listed: bool = False) -> str:
+    """Map a Wealthsimple display symbol to a Yahoo-compatible ticker.
+
+    `us_listed` marks a symbol the export shows as traded in USD. Without it a
+    bare symbol is assumed TSX-listed. Share-class/unit suffixes (EMP.A,
+    CRR.UN, BRK.B) become Yahoo's dash form.
+    """
     s = (symbol or "").strip()
     if not s:
         return ""
@@ -44,9 +53,12 @@ def normalize_ticker(symbol: str) -> str:
         return s
     if s in _WS_INTERNAL:
         return s
-    if "." in s:  # already has an exchange suffix (e.g. ZSP.TO)
+    if s.upper().endswith(_EXCHANGE_SUFFIXES):  # already suffixed (e.g. ZSP.TO)
         return s
-    return f"{s}.TO"
+    # ".U" is a TSX USD-quoted line (FIH.U): FX-tagged, but still on the TSX.
+    us_listed = us_listed and not s.upper().endswith(".U")
+    s = s.replace(".", "-")
+    return s if us_listed else f"{s}.TO"
 
 
 # Activity type dispatch — returns the standard type or None to skip
@@ -91,7 +103,97 @@ def read_wealthsimple_csv(source) -> tuple[pd.DataFrame, list[str]]:
     Returns a (DataFrame, warnings) tuple. The DataFrame matches the
     standard Transactions schema used by io_excel.read_transactions.
     """
-    raw = pd.read_csv(source, dtype=str).fillna("")
+    return _parse_raw(_read_raw(source))
+
+
+# Fields that identify one activity across overlapping exports. Numbers are
+# compared rounded so "0.0023" and "0.00230000" match.
+_DEDUP_TEXT = ("account_id", "activity_type", "activity_sub_type", "symbol", "currency")
+_DEDUP_NUMBERS = ("quantity", "unit_price", "net_cash_amount")
+
+
+def _dedup_keys(raw: pd.DataFrame) -> pd.DataFrame:
+    """One row per activity: its identifying fields plus an occurrence number.
+
+    The occurrence number (1st, 2nd… identical row in the same file) keeps
+    genuinely repeated activities while letting overlapping files collapse.
+    """
+    keys = pd.DataFrame({"date": raw["_transaction_date"].dt.date.astype(str)}, index=raw.index)
+    for col in _DEDUP_TEXT:
+        keys[col] = raw[col].str.strip() if col in raw.columns else ""
+    for col in _DEDUP_NUMBERS:
+        values = raw[col] if col in raw.columns else pd.Series("", index=raw.index)
+        keys[col] = values.map(lambda v: f"{_to_float(v):.6f}")
+    keys["occurrence"] = keys.groupby(list(keys.columns)).cumcount()
+    return keys
+
+
+def _new_rows(raw: pd.DataFrame, seen: set[tuple]) -> pd.DataFrame:
+    """Rows of one whole export whose keys aren't in `seen`; adds its keys to `seen`.
+
+    Keys must come from the whole file so occurrence numbers line up across
+    files (a row repeated 3 times in two files is still kept 3 times).
+    """
+    if raw.empty:
+        return raw
+    keys = [tuple(k) for k in _dedup_keys(raw).itertuples(index=False)]
+    mask = [k not in seen for k in keys]
+    seen.update(keys)
+    return raw[mask]
+
+
+def export_files(folder) -> list[Path]:
+    """`activities-export-*.csv` files in `folder`, oldest first.
+
+    Same-day uploads are saved as `…-YYYY-MM-DD-2.csv`, `-3`, …; plain
+    filename order would put those before the day's first file.
+    """
+    def order(path: Path) -> tuple[str, int]:
+        stem = path.stem.removeprefix("activities-export-")
+        day, sep, n = stem.rpartition("-")
+        if sep and n.isdigit() and day.count("-") == 2:  # YYYY-MM-DD-N
+            return day, int(n)
+        return stem, 1
+
+    return sorted(Path(folder).glob("activities-export-*.csv"), key=order)
+
+
+def count_new_rows(existing_sources, source) -> int:
+    """How many activities in `source` the `existing_sources` exports lack."""
+    seen: set[tuple] = set()
+    for existing in existing_sources:
+        _new_rows(_read_raw(existing), seen)
+    return len(_new_rows(_read_raw(source), seen))
+
+
+def read_wealthsimple_csvs(sources) -> tuple[pd.DataFrame, list[str], list[int]]:
+    """Merge several (possibly overlapping) exports into one transaction set.
+
+    Files are read oldest first; each adds only activities the earlier files
+    lack, so a short recent export can sit beside an older full-history one.
+    Parsing happens once over the merged rows, because US-listing detection
+    and transfer matching need the whole history. Returns (df, warnings,
+    new_rows_per_file).
+    """
+    frames: list[pd.DataFrame] = []
+    new_counts: list[int] = []
+    seen: set[tuple] = set()
+    for source in sources:
+        added = _new_rows(_read_raw(source), seen)
+        frames.append(added)
+        new_counts.append(len(added))
+    frames = [f for f in frames if not f.empty]
+    raw = pd.concat(frames, ignore_index=True).fillna("") if frames else pd.DataFrame()
+    if not raw.empty:
+        raw = raw.sort_values("_transaction_date", kind="stable")
+    df, warnings = _parse_raw(raw)
+    return df, warnings, new_counts
+
+
+def _read_raw(source) -> pd.DataFrame:
+    """Read an export as text and add a normalized `_transaction_date`."""
+    # keep_default_na=False: "NA" (National Bank) is a real symbol, not NaN.
+    raw = pd.read_csv(source, dtype=str, keep_default_na=False).fillna("")
 
     # Wealthsimple's date column has been renamed twice: transaction_date ->
     # effective_at (single ISO timestamp) -> effective_date (split into a
@@ -107,6 +209,23 @@ def read_wealthsimple_csv(source) -> tuple[pd.DataFrame, list[str]]:
     parsed_dates = pd.to_datetime(raw[date_column], errors="coerce", utc=True).dt.tz_localize(None).dt.normalize()
     raw = raw[parsed_dates.notna()].copy()
     raw["_transaction_date"] = parsed_dates[parsed_dates.notna()]
+    return raw
+
+
+def _parse_raw(raw: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """Map raw export rows (from `_read_raw`) to the standard schema."""
+    if raw.empty:
+        raw = pd.DataFrame(columns=["_transaction_date"])
+
+    # US-listed securities bought from a CAD account carry "FX Rate:" in the
+    # trade description. Key by (symbol, name) because a direct-indexed
+    # account can hold both e.g. T (AT&T) and T (Telus). Only trades decide,
+    # so a USD dividend on a TSX stock doesn't flip it.
+    us_keys: set[tuple[str, str]] = set()
+    if {"description", "activity_type"} <= set(raw.columns):
+        for _, r in raw[raw["activity_type"].str.strip() == "Trade"].iterrows():
+            if "FX Rate" in _safe_str(r.get("description")):
+                us_keys.add((_safe_str(r.get("symbol")), _safe_str(r.get("name"))))
 
     warnings: list[str] = []
     out_rows: list[dict[str, Any]] = []
@@ -160,7 +279,9 @@ def read_wealthsimple_csv(source) -> tuple[pd.DataFrame, list[str]]:
         out_rows.append({
             "date": pd.to_datetime(r["_transaction_date"]),
             "account": f"{_safe_str(r.get('account_type'))}|{_safe_str(r.get('account_id'))}",
-            "ticker": normalize_ticker(symbol),
+            "ticker": normalize_ticker(
+                symbol, us_listed=(symbol, _safe_str(r.get("name"))) in us_keys
+            ),
             "type": std_type,
             "units": float(units),
             "price_native": float(price),
@@ -171,6 +292,8 @@ def read_wealthsimple_csv(source) -> tuple[pd.DataFrame, list[str]]:
             "note": _safe_str(r.get("name")),
         })
 
+    _flag_unmatched_internal_transfers(out_rows, warnings)
+
     df = pd.DataFrame(out_rows)
     if df.empty:
         df = pd.DataFrame(columns=[
@@ -179,6 +302,44 @@ def read_wealthsimple_csv(source) -> tuple[pd.DataFrame, list[str]]:
             "fees", "note",
         ])
     return df, warnings
+
+
+_TRANSFER_MATCH_DAYS = 3
+_TRANSFER_MATCH_TOLERANCE = 0.01
+
+
+def _flag_unmatched_internal_transfers(rows: list[dict[str, Any]], warnings: list[str]) -> None:
+    """Treat an INTERNAL transfer whose other leg is absent as an external flow.
+
+    Wealthsimple exports can omit some accounts (e.g. managed private-credit
+    accounts). A transfer out of an omitted account then arrives as a lone
+    incoming leg, which would otherwise count as investment gain.
+    """
+    internal = [r for r in rows if r["type"] == "INTERNAL"]
+    matched: set[int] = set()
+    for i, a in enumerate(internal):
+        if i in matched:
+            continue
+        for j in range(i + 1, len(internal)):
+            b = internal[j]
+            if (
+                j not in matched
+                and a["account"] != b["account"]
+                and a["currency"] == b["currency"]
+                and abs(a["cash_native"] + b["cash_native"]) <= _TRANSFER_MATCH_TOLERANCE
+                and abs((a["date"] - b["date"]).days) <= _TRANSFER_MATCH_DAYS
+            ):
+                matched.update((i, j))
+                break
+    for i, r in enumerate(internal):
+        if i in matched:
+            continue
+        r["external_flow_native"] = r["cash_native"]
+        warnings.append(
+            f"Unmatched internal transfer {r['date'].date()} {r['account']} "
+            f"{r['cash_native']:+,.2f} {r['currency']}: counterpart account missing "
+            "from export, treated as external flow"
+        )
 
 
 def _safe_str(v) -> str:
