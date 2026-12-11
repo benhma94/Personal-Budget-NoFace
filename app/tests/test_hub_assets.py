@@ -25,14 +25,28 @@ def _read(name: str) -> str:
 
 def test_every_declared_asset_file_exists():
     for name in (
-        "shell.html", "theme.css", "hub.js", "combobox.js",
+        "chart-theme.js", "shell.html", "theme.css", "tokens.css", "base.css", "hub.js", "combobox.js",
         "budget.css", "budget.js",
         "budget-plan.css", "budget-plan.js",
         "portfolio.css", "portfolio.js",
         "retirement.css", "retirement.js",
         "journal.css", "journal.js",
+        "chart.umd.min.js", "OFL.txt",
+        "plex-sans-400.woff2", "plex-sans-500.woff2", "plex-sans-600.woff2",
+        "plex-mono-400.woff2",
     ):
         assert (_ASSETS / name).is_file(), name
+
+
+def test_vendored_fonts_are_woff2():
+    for name in ("plex-sans-400", "plex-sans-500", "plex-sans-600", "plex-mono-400"):
+        assert (_ASSETS / f"{name}.woff2").read_bytes()[:4] == b"wOF2", name
+
+
+def test_shell_loads_nothing_from_the_network():
+    """The hub is an offline desktop app: no remote scripts or stylesheets."""
+    shell = _read("shell.html")
+    assert not re.search(r"""(?:src|href)=["']?(?:https?:)?//""", shell)
 
 
 def test_shell_wires_up_the_five_top_level_views():
@@ -141,18 +155,21 @@ def test_budget_presents_investment_results_separately_from_operating_income():
 def test_budget_progress_colour_follows_favourable_variance_sign():
     js = _read("budget.js")
     css = _read("budget.css")
+    # The sign of the variance picks a class; the stylesheet maps it to the
+    # gain / loss tokens (neutral, at zero variance, stays accent).
     assert "delta>0?'positive':delta<0?'negative'" in js
-    assert ".view-budget .progress span.positive" in css
-    assert ".view-budget .progress span.negative" in css
+    assert re.search(r"\.view-budget \.progress span\.positive \{[^}]*var\(--color-gain\)", css)
+    assert re.search(r"\.view-budget \.progress span\.negative \{[^}]*var\(--color-loss\)", css)
 
 
 def test_budget_actual_legend_has_an_explicit_normal_income_colour():
     js = _read("budget.js")
     assert "const item=sortedRows[context.dataIndex]" in js
-    assert ":'#6c8cff'" in js
+    assert ":NFChart.color('accent')" in js
     assert "generateLabels:categoryLegendLabels" in js
     assert "item.datasetIndex===0" in js
-    assert "fillStyle:'#6c8cff',strokeStyle:'#6c8cff'" in js
+    assert "fillStyle:NFChart.color('accent'),strokeStyle:NFChart.color('accent')" in js
+    assert not re.search(r"#[0-9a-fA-F]{6}", js)
 
 
 def test_spending_donut_uses_every_positive_category_with_stable_colours():
@@ -162,11 +179,13 @@ def test_spending_donut_uses_every_positive_category_with_stable_colours():
 
     assert "row.kind==='expense'&&row.actual>0" in js
     assert "slice(0,8)" not in js
-    assert "spendingColor(row.category)" in js
+    # Colours follow rank by amount: slots 1-8 in order, never cycled or hashed.
+    assert "NFChart.categorical(index)" in js
+    assert "sort((a,b)=>b.actual-a.actual||a.category.localeCompare(b.category))" in js
+    assert "hash" not in js
     assert "context.parsed/total*100" in js
     assert 'id="spending-legend"' in shell
-    assert ".view-budget .spending-legend" in css
-    assert "overflow-y: auto" in css
+    assert re.search(r"\.view-budget \.spending-legend \{[^}]*overflow-y: auto", css)
 
 
 def test_budget_transaction_drawer_is_period_aware_and_edits_journal_rows():
@@ -183,7 +202,10 @@ def test_budget_transaction_drawer_is_period_aware_and_edits_journal_rows():
     assert "[deleted]" in js
     # Edit buttons stack in a div (not a flex <td>) so the row fits the drawer.
     assert '<td><div class="tx-edit-actions">' in js
-    assert ".view-budget .tx-edit-actions { display: flex; flex-direction: column;" in _read("budget.css")
+    assert re.search(r"\.view-budget \.tx-edit-actions \{[^}]*flex-direction: column", _read("budget.css"))
+    # The sheet is the shared drawer, shown by an .open class that JS toggles.
+    assert 'class="nf-drawer"' in shell
+    assert "classList.add('open')" in js and "classList.remove('open')" in js
     for element_id in (
         "tx-backdrop", "tx-start", "tx-end", "tx-category", "tx-account",
         "tx-search", "tx-body", "tx-prev", "tx-next",
@@ -208,10 +230,26 @@ def test_portfolio_value_tooltip_shows_net_contributions():
     js = _read("portfolio.js")
     assert "D.external_flows" in js
     assert "labelColor: ctx =>" in js
-    assert "pointHoverBackgroundColor: '#ffb74d'" in js
+    # The contributions colour comes from the tokens via NFChart, and the hover
+    # dot, the hover line and the tooltip swatch all use that one colour.
+    assert re.search(r"contribColor = NFChart\.color\('[\w-]+'\)", js)
+    assert "pointHoverBackgroundColor: contribColor" in js
+    assert "getActiveElements().length ? contribColor : 'transparent'" in js
+    assert "ctx.datasetIndex ? contribColor : valueColor" in js
     # Contributions line is drawn only while hovering the chart.
     assert "label: 'Net contributions', data: contributed, borderColor: 'transparent'" in js
     assert "afterEvent: chart =>" in js
+
+
+def test_portfolio_charts_take_every_colour_from_nfchart():
+    js = _read("portfolio.js")
+    assert "PALETTE" not in js
+    assert not re.search(r"""['"]#[0-9a-fA-F]{3,8}['"]""", js)
+    assert not re.search(r"\b(?:rgba?|hsla?|oklch)\(", js)
+    # Allocation slices use the fixed categorical slots, never cycled: buckets
+    # past the eighth fold into one slice in the "other" colour.
+    assert "NFChart.categorical(i)" in js
+    assert "NFChart.color('other')" in js
 
 
 def test_portfolio_js_wires_refresh_and_status_polling():
@@ -232,12 +270,32 @@ def test_portfolio_uses_the_renamed_window_error_id():
     assert "pf-window-error" in _read("portfolio.js")
 
 
+def _element_with_class(html: str, start: int, cls: str) -> str:
+    """Return the outer HTML of the first element at or after `start` whose
+    class list holds `cls`, matched to its own closing tag."""
+    opening = re.compile(r'<(\w+)\b[^>]*\bclass="(?:[^"]*\s)?' + re.escape(cls) + r'(?:\s[^"]*)?"[^>]*>')
+    match = opening.search(html, start)
+    assert match is not None, cls
+    tag, depth = match.group(1), 0
+    for token in re.finditer(rf"<(/?){tag}\b[^>]*>", html[match.start():]):
+        depth += -1 if token.group(1) else 1
+        if depth == 0:
+            return html[match.start():match.start() + token.end()]
+    raise AssertionError(f"unclosed <{tag}> for {cls}")
+
+
 def test_portfolio_value_and_gain_are_headline_tiles():
     shell = _read("shell.html")
-    cards = re.search(r'<div class="cards">(.*?)</div>\s*\n\s*<div class="section">', shell, re.DOTALL)
-    assert cards is not None
-    assert 'class="card-label">Total Portfolio Value' in cards.group(1)
-    assert 'class="card-label">Accrued Gain' in cards.group(1)
+    view = _element_with_class(shell, shell.index('id="view-portfolio"') - 40, "view-portfolio")
+    # The first stat row in the view is the headline: both figures are stats in it,
+    # ahead of the return window and every other panel.
+    stats = _element_with_class(view, 0, "nf-stats")
+    assert view.index(stats) < view.index('id="window-start"')
+    for label, element_id in (("Total portfolio value", "total-value"), ("Accrued gain", "gain-badge")):
+        assert re.search(
+            rf'class="nf-stat-label">{label}</span><span class="nf-stat-value" id="{element_id}"', stats
+        ), label
+    assert stats.count('class="nf-stat"') == 7
     assert 'class="header"' not in shell
 
 
@@ -306,7 +364,8 @@ def test_retirement_shows_cpp_oas_calculation_and_retirement_chart_marker():
         assert f'id="{element_id}"' in shell
     assert "retirementMarkerPlugin" in js
     assert "retirementMarker:{xValue:retirementOffset" in js
-    assert "A red dotted line marks retirement" in js
+    assert "A dotted line marks retirement" in js
+    assert "const markerColor = NFChart.color(" in js
     assert "kind:'cpp_oas_estimate'" in js
     assert "syncCppOasForecast" in js
     assert "Payout age" in js
@@ -316,6 +375,39 @@ def test_retirement_shows_cpp_oas_calculation_and_retirement_chart_marker():
     assert "$('rt-oas-start').min" not in js
     assert "dated income streams update automatically" in js
     assert ".view-retirement .benefit-calculator" in css
+
+
+def test_retirement_takes_every_colour_and_font_from_the_tokens():
+    js = _read("retirement.js")
+    css = _read("retirement.css")
+    for text in (js, css):
+        assert not re.search(r"""['"]?#[0-9a-fA-F]{3,8}\b['"]?\s*[;,)]""", text)
+        assert not re.search(r"\b(?:rgba?|hsla?|oklch)\(", text)
+        assert "font-family" not in text
+    assert "getComputedStyle" not in js
+    assert "NFChart.color('warn')" in js and "NFChart.color('gain')" in js
+    assert "Chart.defaults.font.family" in js
+
+
+def test_journal_takes_every_colour_and_font_from_the_tokens_and_has_no_inline_styles():
+    js = _read("journal.js")
+    css = _read("journal.css")
+    for text in (js, css):
+        assert not re.search(r"\b(?:rgba?|hsla?|oklch)\(", text)
+        assert "font-family" not in text
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\s*[;,)]", css)
+    assert not re.search(r"""\sstyle\s*=\s*["']""", js)
+    # Visibility toggles, the toast's included, use the hidden attribute.
+    assert ".style.display" not in js
+    assert "var(--font-mono)" in css  # raw bank descriptions and date samples
+
+
+def test_combobox_menu_takes_its_look_from_theme_css():
+    js = _read("combobox.js")
+    theme = _read("theme.css")
+    assert "menu.style.left" not in js and "menu.style.top" not in js
+    assert "--combo-left" in js and "var(--combo-left" in theme
+    assert ".combo-menu {" in theme
 
 
 def test_journal_js_no_longer_offers_to_regenerate_a_static_dashboard():
@@ -409,3 +501,22 @@ def test_shell_header_shows_noface_brand():
     assert "NOFACE" in shell
     assert "Net-worth, Outflows, Financial Accounts, Cashflow &amp; Expenses" in shell
     assert "brand-mark" in shell
+
+
+def test_toast_starts_hidden_and_scripts_toggle_the_hidden_attribute():
+    shell = _read("shell.html")
+    assert re.search(r'<div class="toast" id="toast"[^>]*\bhidden\b', shell)
+    for name in ("journal.js", "budget-plan.js"):
+        assert ".style.display" not in _read(name)
+
+
+def test_theme_reads_the_role_tokens_directly():
+    theme = _read("theme.css")
+    # The migration aliases (--bg, --panel, --line, --mint, ...) are gone; every
+    # sheet reads the design.md roles from tokens.css.
+    for alias in ("--bg", "--panel", "--panel2", "--line", "--text", "--muted", "--mint",
+                  "--blue", "--gold", "--red", "--surface", "--surface2", "--border", "--green"):
+        assert not re.search(rf"(?<![\w-]){alias}(?![\w-])\s*:", theme), alias
+        for name in ("theme.css", "budget.css", "budget-plan.css", "portfolio.css",
+                     "retirement.css", "journal.css", "shell.html"):
+            assert f"var({alias})" not in _read(name), (alias, name)

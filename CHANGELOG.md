@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.12 — 2026-12-11
+
+Version 0.1.11 → 0.1.12.
+
+- feat: redesign the hub dashboard on one shared design system (colour, type and spacing tokens, shared panels, tables, buttons, tabs and states)
+- feat: rebuild the Report, Budget, Portfolio, Retirement and Journal views on the new layout, with clearer loading, empty and error states
+- feat: new top bar with text tabs and a refreshed flat NOFACE icon
+- feat: bundle Chart.js and the IBM Plex fonts with the app, so the dashboard no longer needs a network connection to load them
+- fix: improve keyboard access and screen reader labels (sortable column headings, tabs, drawers and toasts)
+- fix: layout fixes for narrow and small screens
+
 ## 0.1.11 — 2026-12-03
 
 Version 0.1.10 → 0.1.11.

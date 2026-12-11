@@ -83,6 +83,21 @@ uv run --frozen finance-hub
 uv run --frozen finance-hub --workbook "data/Personal Budget.xlsx" --portfolio-workbook data/portfolio.xlsx --port 8765
 ```
 
+### Hub front end
+
+The hub's look is one design system.
+Colour, type, spacing and motion tokens live only in
+`src/finance_hub/assets/tokens.css`; `theme.css` holds the global rules and the
+shared `nf-*` components, and each view's stylesheet is scoped under its own
+`.view-*` class. Charts take their colours from `chart-theme.js`
+(`NFChart.color(role)` and `NFChart.categorical(i)`), so no view CSS or JS holds a
+hex, `rgb()` or `oklch()` value.
+
+The hub works offline: Chart.js 4.4.1 (`chart.umd.min.js`) and IBM Plex Sans
+400/500/600 and Plex Mono 400 (`*.woff2`, licence in `OFL.txt`) are vendored in
+`assets/` and served by `server.py`. When adding an asset file, list it in
+`server.py`'s `_ASSETS`.
+
 ## Development setup
 
 ```powershell
@@ -100,8 +115,9 @@ double-click `NoFace.lnk`. Switches: `-Desktop` (also copy the shortcut to the
 desktop) and `-Force` (rebuild the runtime even if it looks current).
 
 The shortcut, Windows executable, and installer use `src\finance_hub\assets\noface.ico`,
-a multi-size Windows export of the N mark in `shell.html`. When changing the SVG
-branding, update this icon too. Setup refreshes a local copy in
+a multi-size Windows export (16, 32, 48 and 256 px) of the flat N mark in `shell.html`
+(one solid `--color-brand` tile, no gradient). When changing the SVG branding, update
+this icon too. Setup refreshes a local copy in
 `%LOCALAPPDATA%\NOFACE Runtime\noface.ico` on every run; rerun with `-Desktop` to refresh
 an existing desktop shortcut's icon.
 

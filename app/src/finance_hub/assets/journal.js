@@ -11,6 +11,15 @@ const money=v=>CAD.format(v||0);
 const moneyOrDash=v=>v==null?'—':money(v);
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]))}
 
+// Sign shown beside a gain colour, so meaning never rests on colour alone.
+const signedMoney=v=>(v>0?'+':'')+money(v);
+const signClass=v=>v<0?'nf-loss':v>0?'nf-gain':'';
+// Chevron drawn apart from any text (design.md § Arrows); CSS turns it.
+const CHEVRON='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function emptyState(title,body){
+  return `<div class="nf-state nf-state--empty empty"><div class="nf-state-title">${title}</div>${body?`<p>${body}</p>`:''}</div>`;
+}
+
 function currentMonth(){
   const now=new Date();
   return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
@@ -34,7 +43,7 @@ const DATE_FORMAT_PRESETS=[
   {fmt:'%d %b %Y', label:'Day Month Year', example:'31 Dec 2026'},
 ];
 const DATE_FORMAT_CUSTOM='__custom__';
-function toast(msg,ok){const el=$('#toast');el.textContent=msg;el.className='toast '+(ok?'ok':'error');el.style.display='block';clearTimeout(toast._t);toast._t=setTimeout(()=>el.style.display='none',ok?3500:6000)}
+function toast(msg,ok){const el=$('#toast');el.textContent=msg;el.className='toast '+(ok?'ok':'error');el.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>el.hidden=true,ok?3500:6000)}
 
 async function api(method,path,body){
   const opts={method,headers:{}};
@@ -130,34 +139,34 @@ const isAccount=name=>State.accounts.includes(name);
 // ---------------------------------------------------------------- Import --
 function renderImport(){
   return `
-  <div class="panel">
-    <h2>Import a CSV</h2>
-    <div class="dropzone" id="dropzone">Drop a bank CSV here, or click to choose a file</div>
-    <input type="file" id="file-input" accept=".csv,text/csv" style="display:none">
-    <div id="mapping-area"></div>
+  <div class="nf-grid">
+    <section class="nf-panel nf-span-6">
+      <div class="nf-panel-head"><h2 class="nf-panel-title">Import a CSV</h2></div>
+      <div class="dropzone" id="dropzone"><button type="button" class="nf-btn nf-btn--sm">Choose a file</button><span>or drop a bank CSV here</span></div>
+      <input type="file" id="file-input" accept=".csv,text/csv" hidden>
+      <div id="mapping-area"></div>
+    </section>
+    <section class="nf-panel nf-span-6">
+      <div class="nf-panel-head"><h2 class="nf-panel-title">Portfolio transactions</h2></div>
+      <div class="dropzone" id="pi-dropzone"><button type="button" class="nf-btn nf-btn--sm">Choose a file</button><span>or drop a Wealthsimple activities export here</span></div>
+      <input type="file" id="pi-file-input" accept=".csv,text/csv" hidden>
+      <div class="hint nf-note">Saved for the Portfolio tab — not added to the journal. Press Refresh on the Portfolio tab afterwards.</div>
+      <div id="pi-area"></div>
+    </section>
   </div>
-  <div class="panel">
-    <h2>Portfolio transactions</h2>
-    <div class="dropzone" id="pi-dropzone">Drop a Wealthsimple activities export here, or click to choose a file</div>
-    <input type="file" id="pi-file-input" accept=".csv,text/csv" style="display:none">
-    <div class="hint">Saved for the Portfolio tab — not added to the journal. Press Refresh on the Portfolio tab afterwards.</div>
-    <div id="pi-area"></div>
-  </div>
-  <div class="panel">
-    <h2>This session</h2>
-    <div class="import-log" id="import-log">${State.importLog.length?'':'<div class="empty">Nothing imported yet.</div>'}
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">This session</h2></div>
+    <div class="import-log" id="import-log">${State.importLog.length?'':emptyState('Nothing imported yet.','Drop a bank CSV above and its rows land on the Review tab.')}
       ${State.importLog.map((item,i)=>`<div class="item">
         <div>${esc(item.summary)}</div>
-        <div class="row" style="margin-top:6px">
-          ${item.fingerprints.length?`<button class="ghost il-undo" data-i="${i}">Undo (delete ${item.fingerprints.length} new row${item.fingerprints.length===1?'':'s'})</button>`:''}
-          ${item.portfolio?'':`<button class="ghost il-edit" data-i="${i}">Edit layout</button>`}
-        </div>
+        <div class="row il-actions">${item.fingerprints.length?`<button type="button" class="il-undo nf-btn nf-btn--sm" data-i="${i}">Undo (delete ${item.fingerprints.length} new row${item.fingerprints.length===1?'':'s'})</button>`:''}${item.portfolio?'':`<button type="button" class="il-edit nf-btn nf-btn--sm" data-i="${i}">Edit layout</button>`}</div>
       </div>`).join('')}
     </div>
-  </div>`;
+  </section>`;
 }
 
 function wireDropzone(dz,input,onFile){
+  // The button inside is the keyboard path; a click anywhere on the area opens the picker too.
   dz.addEventListener('click',()=>input.click());
   ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drag')}));
   ['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drag')}));
@@ -205,40 +214,41 @@ function showMappingForm(filename,text,sniff,existing){
   const isSplit=!!(mapping&&mapping.out_col);
   const dateCol=mapping?mapping.date_col:(sniff.guessed_date_col||'');
   const dateFormat=existing?existing.date_format:(sniff.guessed_date_format||'%Y-%m-%d');
-  const guessedHint=!existing&&sniff.guessed_date_format?'<div class="hint">Auto-detected from the file — please verify.</div>':'';
+  const guessedHint=!existing&&sniff.guessed_date_format?'<div class="hint nf-note">Auto-detected from the file — please verify.</div>':'';
+  const presetFormat=DATE_FORMAT_PRESETS.some(p=>p.fmt===dateFormat);
   $('#mapping-area').innerHTML=`
-    <div class="panel" style="margin-top:14px;background:var(--panel2)">
-      <h2>${existing?'Edit layout':'New format detected'} — ${esc(filename)}</h2>
-      <div class="hint">Headers: ${headers.map(esc).join(', ')}</div>
+    <div class="jn-subform">
+      <h3 class="jn-subhead">${existing?'Edit layout':'New format detected'} — ${esc(filename)}</h3>
+      <div class="hint nf-note">Headers: ${headers.map(esc).join(', ')}</div>
       <div class="mapping-grid">
-        <div class="field"><label>This file is for</label><input type="text" id="m-account" data-combo="m-account-list" autocomplete="off" placeholder="Type to search accounts" value="${esc(existing?existing.default_account:'')}">
+        <div class="field nf-field"><label for="m-account">This file is for</label><input type="text" id="m-account" class="nf-input" data-combo="m-account-list" autocomplete="off" placeholder="Type to search accounts" value="${esc(existing?existing.default_account:'')}">
           <datalist id="m-account-list">${State.accounts.map(a=>`<option value="${esc(a)}">`).join('')}</datalist></div>
-        <div class="field"><label>Date column</label><select id="m-date">${headers.map(h=>opt(h,dateCol)).join('')}</select></div>
-        <div class="field"><label>Date format</label>
-          <select id="m-dateformat-preset">${
+        <div class="field nf-field"><label for="m-date">Date column</label><select id="m-date" class="nf-input">${headers.map(h=>opt(h,dateCol)).join('')}</select></div>
+        <div class="field nf-field"><label for="m-dateformat-preset">Date format</label>
+          <select id="m-dateformat-preset" class="nf-input">${
             DATE_FORMAT_PRESETS.map(p=>`<option value="${esc(p.fmt)}" ${p.fmt===dateFormat?'selected':''}>${esc(p.label)} — e.g. ${esc(p.example)}</option>`).join('')
-          }<option value="${DATE_FORMAT_CUSTOM}" ${DATE_FORMAT_PRESETS.some(p=>p.fmt===dateFormat)?'':'selected'}>Custom format…</option></select>
-          <input type="text" id="m-dateformat" value="${esc(dateFormat)}" style="${DATE_FORMAT_PRESETS.some(p=>p.fmt===dateFormat)?'display:none':''}">${guessedHint}
-          <div id="m-dateformat-preview" class="date-preview"></div></div>
-        <div class="field"><label>Description column</label><select id="m-desc">${headers.map(h=>opt(h,mapping?mapping.desc_col:'')).join('')}</select></div>
-        <div class="field"><label>Amount style</label>
-          <select id="m-style"><option value="single" ${!isSplit?'selected':''}>Single amount column</option><option value="split" ${isSplit?'selected':''}>Separate out/in columns</option></select></div>
-        <div class="field" id="m-amount-field"><label>Amount column</label><select id="m-amount">${headers.map(h=>opt(h,mapping&&!isSplit?mapping.amount_col:'')).join('')}</select></div>
-        <div class="field" id="m-sign-field"><label>Sign convention</label>
-          <select id="m-sign"><option value="1" ${!mapping||mapping.sign!==-1?'selected':''}>Negative = money out</option><option value="-1" ${mapping&&mapping.sign===-1?'selected':''}>Positive = money out</option></select></div>
-        <div class="field" id="m-out-field" style="display:none"><label>Money-out column</label><select id="m-out">${headers.map(h=>opt(h,mapping&&isSplit?mapping.out_col:'')).join('')}</select></div>
-        <div class="field" id="m-in-field" style="display:none"><label>Money-in column</label><select id="m-in">${headers.map(h=>opt(h,mapping&&isSplit?mapping.in_col:'')).join('')}</select></div>
-        <div class="field"><label>Label</label><input type="text" id="m-label" value="${esc(existing?existing.label:filename)}"></div>
+          }<option value="${DATE_FORMAT_CUSTOM}" ${presetFormat?'':'selected'}>Custom format…</option></select>
+          <input type="text" id="m-dateformat" class="nf-input" aria-label="Custom date format" value="${esc(dateFormat)}" ${presetFormat?'hidden':''}>${guessedHint}
+          <div id="m-dateformat-preview" class="date-preview" aria-live="polite"></div></div>
+        <div class="field nf-field"><label for="m-desc">Description column</label><select id="m-desc" class="nf-input">${headers.map(h=>opt(h,mapping?mapping.desc_col:'')).join('')}</select></div>
+        <div class="field nf-field"><label for="m-style">Amount style</label>
+          <select id="m-style" class="nf-input"><option value="single" ${!isSplit?'selected':''}>Single amount column</option><option value="split" ${isSplit?'selected':''}>Separate out/in columns</option></select></div>
+        <div class="field nf-field" id="m-amount-field"><label for="m-amount">Amount column</label><select id="m-amount" class="nf-input">${headers.map(h=>opt(h,mapping&&!isSplit?mapping.amount_col:'')).join('')}</select></div>
+        <div class="field nf-field" id="m-sign-field"><label for="m-sign">Sign convention</label>
+          <select id="m-sign" class="nf-input"><option value="1" ${!mapping||mapping.sign!==-1?'selected':''}>Negative = money out</option><option value="-1" ${mapping&&mapping.sign===-1?'selected':''}>Positive = money out</option></select></div>
+        <div class="field nf-field" id="m-out-field" hidden><label for="m-out">Money-out column</label><select id="m-out" class="nf-input">${headers.map(h=>opt(h,mapping&&isSplit?mapping.out_col:'')).join('')}</select></div>
+        <div class="field nf-field" id="m-in-field" hidden><label for="m-in">Money-in column</label><select id="m-in" class="nf-input">${headers.map(h=>opt(h,mapping&&isSplit?mapping.in_col:'')).join('')}</select></div>
+        <div class="field nf-field"><label for="m-label">Label</label><input type="text" id="m-label" class="nf-input" value="${esc(existing?existing.label:filename)}"></div>
       </div>
-      <div class="row"><button class="primary" id="m-save">Save layout & import</button>
-        <button class="ghost" id="m-cancel">Cancel</button></div>
+      <div class="row"><button type="button" class="nf-btn nf-btn--primary" id="m-save">Save layout & import</button>
+        <button type="button" class="nf-btn" id="m-cancel">Cancel</button></div>
     </div>`;
   $('#m-style').addEventListener('change',e=>{
     const split=e.target.value==='split';
-    $('#m-amount-field').style.display=split?'none':'';
-    $('#m-sign-field').style.display=split?'none':'';
-    $('#m-out-field').style.display=split?'':'none';
-    $('#m-in-field').style.display=split?'':'none';
+    $('#m-amount-field').hidden=split;
+    $('#m-sign-field').hidden=split;
+    $('#m-out-field').hidden=!split;
+    $('#m-in-field').hidden=!split;
   });
   if(isSplit)$('#m-style').dispatchEvent(new Event('change'));
 
@@ -254,18 +264,18 @@ function showMappingForm(filename,text,sniff,existing){
     try{
       const res=await api('POST','/api/import/preview-dates',{text,date_col:dateCol,date_format:dateFormat});
       if(token!==previewToken)return;
-      if(!res.samples.length){el.innerHTML='<div class="hint">No sample values found in this column.</div>';return}
+      if(!res.samples.length){el.innerHTML='<div class="hint nf-note">No sample values found in this column.</div>';return}
       el.innerHTML=res.samples.map(s=>
         `<div class="date-preview-row ${s.parsed?'ok':'bad'}">${esc(s.raw)} → ${s.parsed?esc(s.parsed):'no match'}</div>`
       ).join('');
-    }catch(e){if(token===previewToken)el.innerHTML='<div class="hint">Could not preview dates.</div>'}
+    }catch(e){if(token===previewToken)el.innerHTML='<div class="hint nf-note">Could not preview dates.</div>'}
   }
   const scheduleDatePreview=()=>{clearTimeout(previewTimer);previewTimer=setTimeout(updateDatePreview,300)};
   $('#m-date').addEventListener('change',scheduleDatePreview);
   $('#m-dateformat').addEventListener('input',scheduleDatePreview);
   $('#m-dateformat-preset').addEventListener('change',e=>{
     const custom=e.target.value===DATE_FORMAT_CUSTOM;
-    $('#m-dateformat').style.display=custom?'':'none';
+    $('#m-dateformat').hidden=!custom;
     if(!custom){$('#m-dateformat').value=e.target.value;scheduleDatePreview()}
   });
   updateDatePreview();
@@ -348,14 +358,14 @@ async function handlePortfolioFile(file){
   catch(e){toast(e.message,false);return}
   const types=Object.entries(s.by_type).map(([t,n])=>`${esc(t)} ${n}`).join(' · ')||'none';
   $('#pi-area').innerHTML=`
-    <div class="panel" style="margin-top:14px;background:var(--panel2)">
-      <h2>Wealthsimple activities export — ${esc(file.name)}</h2>
+    <div class="jn-subform">
+      <h3 class="jn-subhead">Wealthsimple activities export — ${esc(file.name)}</h3>
       <div>${s.rows} activities${s.rows?` from ${esc(s.first_date)} to ${esc(s.last_date)}`:''}${s.new_rows!=null?` — <b>${s.new_rows} new</b> since earlier imports`:''}</div>
-      <div class="hint">${types}</div>
-      ${s.skipped?`<div class="hint">${s.skipped} row${s.skipped===1?'':'s'} skipped:</div>
-        <ul class="hint">${s.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}${s.skipped>s.warnings.length?'<li>…</li>':''}</ul>`:''}
-      <div class="row"><button class="primary" id="pi-save">Save to Portfolio</button>
-        <button class="ghost" id="pi-cancel">Cancel</button></div>
+      <div class="hint nf-note">${types}</div>
+      ${s.skipped?`<div class="hint nf-note">${s.skipped} row${s.skipped===1?'':'s'} skipped:</div>
+        <ul class="hint nf-note">${s.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}${s.skipped>s.warnings.length?'<li>…</li>':''}</ul>`:''}
+      <div class="row"><button type="button" class="nf-btn nf-btn--primary" id="pi-save">Save to Portfolio</button>
+        <button type="button" class="nf-btn" id="pi-cancel">Cancel</button></div>
     </div>`;
   $('#pi-cancel').addEventListener('click',()=>{$('#pi-area').innerHTML=''});
   $('#pi-save').addEventListener('click',async()=>{
@@ -391,42 +401,63 @@ function reviewRows(){
 // only needs to repaint the table via repaintReviewTable(), so the search
 // box and other filter inputs are never destroyed and recreated mid-use.
 function renderReview(){
-  return renderReviewFilters()+`<div class="panel table-wrap" id="rv-table-wrap">${reviewTableHtml()}</div>`;
+  return `<section class="nf-stats" id="rv-stats" aria-label="Review summary">${reviewStatsHtml()}</section>
+  <section class="nf-panel">
+    ${renderReviewFilters()}
+    <div class="table-wrap nf-table-wrap" id="rv-table-wrap">${reviewTableHtml()}</div>
+  </section>`;
+}
+
+// Counts across every loaded transaction (not just the filtered rows), so
+// the summary doesn't jump while the user narrows the table.
+function reviewStatsHtml(){
+  const fresh=State.transactions.filter(t=>t.status==='new');
+  const suggested=fresh.filter(t=>t.category).length;
+  const pairs=Math.floor(State.transactions.filter(t=>t.status==='transfer').length/2);
+  const stat=(label,value,note)=>`<div class="nf-stat"><div class="nf-stat-label">${label}</div><div class="nf-stat-value">${value}</div>${note?`<div class="nf-stat-note">${note}</div>`:''}</div>`;
+  return stat('To review',fresh.length,'')
+    +stat('Suggested by rules',suggested,'Confirm in the table')
+    +stat('Matched transfers',pairs,'Confirmed pairs')
+    +stat('Uncategorized',fresh.length-suggested,'');
 }
 
 function renderReviewFilters(){
   return `
-  <div class="panel">
-    <div class="row" style="justify-content:space-between">
-      <div class="row">
-        <select id="rv-status">
+    <div class="nf-panel-head">
+      <h2 class="nf-panel-title">Imported lines</h2>
+      <div class="rv-filters">
+        <select id="rv-status" class="nf-input" aria-label="Status">
           <option value="open" ${State.reviewFilter.status==='open'?'selected':''}>New + suggested</option>
           <option value="categorized" ${State.reviewFilter.status==='categorized'?'selected':''}>Confirmed</option>
           <option value="ignored" ${State.reviewFilter.status==='ignored'?'selected':''}>Ignored</option>
           <option value="posted" ${State.reviewFilter.status==='posted'?'selected':''}>Posted</option>
           <option value="" ${State.reviewFilter.status===''?'selected':''}>All</option>
         </select>
-        <input type="text" id="rv-account" data-combo="jn-account-list" autocomplete="off" placeholder="All accounts" value="${esc(State.reviewFilter.account)}">
-        <input type="search" id="rv-search" placeholder="Search description or note" value="${esc(State.reviewFilter.q)}">
-      </div>
-      <div class="row">
-        ${accountInput('id="rv-bulk-category"','')}
-        <input type="text" id="rv-bulk-note" placeholder="Note" style="width:160px">
-        <button class="primary" id="rv-apply">Apply to selected</button>
-        <button class="ghost" id="rv-ignore">Ignore selected</button>
-        <button class="ghost" id="rv-unignore">Unignore selected</button>
+        <input type="text" id="rv-account" class="nf-input" aria-label="Account" data-combo="jn-account-list" autocomplete="off" placeholder="All accounts" value="${esc(State.reviewFilter.account)}">
+        <input type="search" id="rv-search" class="nf-input" aria-label="Search" placeholder="Search description or note" value="${esc(State.reviewFilter.q)}">
       </div>
     </div>
-  </div>`;
+    <div class="rv-bulk">
+      <span class="nf-label rv-bulk-label">Selected rows</span>
+      ${accountInput('id="rv-bulk-category" class="nf-input" aria-label="Category for selected rows"','')}
+      <input type="text" id="rv-bulk-note" class="nf-input jn-note-input" aria-label="Note for selected rows" placeholder="Note">
+      <button type="button" class="nf-btn nf-btn--primary" id="rv-apply">Apply to selected</button>
+      <button type="button" class="nf-btn" id="rv-ignore">Ignore selected</button>
+      <button type="button" class="nf-btn" id="rv-unignore">Unignore selected</button>
+    </div>`;
 }
+
+const STATUS_LABELS={new:'New',categorized:'Categorized',ignored:'Ignored',posted:'Posted',transfer:'Transfer'};
+const STATUS_BADGES={categorized:' nf-badge--gain'};
 
 function reviewTableHtml(){
   const rows=reviewRows();
   const cols=[['txn_date','Date'],['account','Account'],['description','Description'],['amount','Amount'],['category','Category'],['note','Note']];
+  const sortAttr=c=>State.reviewSort.col===c?(State.reviewSort.dir>0?'ascending':'descending'):'none';
   return `
-    <table>
-      <thead><tr><th style="width:26px"><input type="checkbox" id="rv-select-all"></th>
-        ${cols.map(([c,l])=>`<th data-col="${c}" class="${State.reviewSort.col===c?'sorted':''}">${l}${State.reviewSort.col===c?(State.reviewSort.dir>0?' ▲':' ▼'):''}</th>`).join('')}
+    <table class="nf-table">
+      <thead><tr><th class="jn-check-col"><input type="checkbox" id="rv-select-all" aria-label="Select all rows"></th>
+        ${cols.map(([c,l])=>`<th data-col="${c}" aria-sort="${sortAttr(c)}"${c==='amount'?' class="num"':''}><button type="button" class="jn-sort">${l}</button></th>`).join('')}
         <th>Status</th></tr></thead>
       <tbody>${rows.length?rows.map(rowHtml).join(''):'<tr><td colspan="8" class="empty">No transactions match this filter</td></tr>'}</tbody>
     </table>`;
@@ -434,17 +465,17 @@ function reviewTableHtml(){
 
 function rowHtml(t){
   const suggested=t.status==='new'&&t.category;
-  const badge=suggested?'<span class="badge suggested">Suggested</span>':`<span class="badge ${t.status}">${t.status}</span>`;
+  const badge=suggested?'<span class="nf-badge nf-badge--warn">Suggested</span>':`<span class="nf-badge${STATUS_BADGES[t.status]||''}">${esc(STATUS_LABELS[t.status]||t.status)}</span>`;
   const checked=State.reviewSelection.has(t.fingerprint)?'checked':'';
   return `<tr data-fp="${esc(t.fingerprint)}">
-    <td><input type="checkbox" class="rv-row-select" ${checked}></td>
+    <td><input type="checkbox" class="rv-row-select" aria-label="Select ${esc(t.description)}" ${checked}></td>
     <td>${esc(t.txn_date)}</td>
     <td>${esc(t.account)}</td>
-    <td class="wrap">${esc(t.description)}</td>
-    <td class="right ${t.amount<0?'bad':'good'}">${money(t.amount)}</td>
-    <td>${accountInput('class="rv-category"',t.category)}</td>
-    <td><input type="text" class="rv-note" value="${esc(t.note||'')}"></td>
-    <td>${badge}${suggested?' <button class="ghost rv-confirm">Confirm</button>':''}</td>
+    <td class="wrap rv-desc">${esc(t.description)}</td>
+    <td class="num ${t.amount>0?'nf-gain':''}">${signedMoney(t.amount)}</td>
+    <td>${accountInput(`class="rv-category nf-input" aria-label="Category for ${esc(t.description)}"`,t.category)}</td>
+    <td><input type="text" class="rv-note nf-input" aria-label="Note for ${esc(t.description)}" value="${esc(t.note||'')}"></td>
+    <td><div class="rv-status-cell">${badge}${suggested?'<button type="button" class="rv-confirm nf-btn nf-btn--sm">Confirm</button>':''}</div></td>
   </tr>`;
 }
 
@@ -457,6 +488,8 @@ function repaintReviewTable(){
   if(!wrap){render();return}
   const pos=captureViewPosition();
   wrap.innerHTML=reviewTableHtml();
+  const stats=$('#rv-stats');
+  if(stats)stats.innerHTML=reviewStatsHtml();
   wireReviewTable();
   restoreViewPosition(pos);
 }
@@ -553,29 +586,29 @@ function renderTransfers(){
     pairs.push(t.amount<0?[t,peer]:[peer,t]);
   }
   return `
-  <div class="panel">
-    <h2>Suggested transfers</h2>
-    ${State.suggestedTransfers.length?`<div class="table-wrap"><table><thead><tr>
-      <th>Date</th><th>From</th><th>To</th><th class="right">Amount</th><th></th></tr></thead><tbody>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Suggested transfers</h2></div>
+    ${State.suggestedTransfers.length?`<div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr>
+      <th>Date</th><th>From</th><th>To</th><th class="num">Amount</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
       ${State.suggestedTransfers.map((m,i)=>`<tr>
         <td>${esc(m.outgoing.txn_date)}</td><td>${esc(m.outgoing.account)}</td><td>${esc(m.incoming.account)}</td>
-        <td class="right">${money(m.amount)}</td>
-        <td class="row"><button class="primary tr-confirm" data-i="${i}">Confirm</button>
-        <button class="ghost tr-dismiss" data-i="${i}">Dismiss</button></td>
+        <td class="num">${money(m.amount)}</td>
+        <td><div class="jn-cell-actions"><button type="button" class="tr-confirm nf-btn nf-btn--sm" data-i="${i}">Confirm</button>
+        <button type="button" class="tr-dismiss nf-btn nf-btn--sm" data-i="${i}">Dismiss</button></div></td>
       </tr>`).join('')}</tbody></table></div>`
-      : '<div class="empty">No matching pairs found in the current import.</div>'}
-  </div>
-  <div class="panel">
-    <h2>Confirmed transfers</h2>
-    ${pairs.length?`<div class="table-wrap"><table><thead><tr>
-      <th>Date</th><th>From</th><th>To</th><th class="right">Amount</th><th>Note</th><th></th></tr></thead><tbody>
+      : emptyState('No matching pairs found in the current import.','Import the statements on both sides of a transfer and matching pairs show here.')}
+  </section>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Confirmed transfers</h2></div>
+    ${pairs.length?`<div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr>
+      <th>Date</th><th>From</th><th>To</th><th class="num">Amount</th><th>Note</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
       ${pairs.map(([out,inc])=>`<tr>
         <td>${esc(out.txn_date)}</td><td>${esc(out.account)}</td><td>${esc(inc.account)}</td>
-        <td class="right">${money(-out.amount)}</td><td class="wrap">${esc(out.note||'')}</td>
-        <td><button class="ghost tr-unlink" data-fp="${esc(out.fingerprint)}">Unlink</button></td>
+        <td class="num">${money(-out.amount)}</td><td class="wrap">${esc(out.note||'')}</td>
+        <td><button type="button" class="tr-unlink nf-btn nf-btn--sm" data-fp="${esc(out.fingerprint)}">Unlink</button></td>
       </tr>`).join('')}</tbody></table></div>`
-      : '<div class="empty">None confirmed yet.</div>'}
-  </div>`;
+      : emptyState('None confirmed yet.','Confirm a suggested pair above and it moves here.')}
+  </section>`;
 }
 
 function wireTransfers(){
@@ -627,44 +660,45 @@ function renderCloseCard(kind){
   let entryText='This reconciliation is not included.';
   if(input.enabled&&row.adjustment===0)entryText='No journal entry is needed; the projected and ending balances match.';
   else if(input.enabled&&row.amount!=null)entryText=`Debit ${esc(row.debit)} · Credit ${esc(row.credit)} · ${money(row.amount)} · ${esc(row.note)}`;
-  return `<div class="close-card">
+  const stat=(label,value,cls)=>`<div class="nf-stat"><div class="nf-stat-label">${label}</div><div class="nf-stat-value ${cls||''}">${value}</div></div>`;
+  return `<section class="close-card nf-panel">
     <div class="close-card-head">
-      <div><h2>${esc(row.label)}</h2><div class="hint">${sourceText}</div></div>
+      <div><h2 class="nf-panel-title">${esc(row.label)}</h2><div class="hint nf-note">${sourceText}</div></div>
       <label class="close-toggle"><input type="checkbox" id="close-${kind}-enabled" ${input.enabled?'checked':''}> Include</label>
     </div>
-    <div class="field close-target"><label>${inputLabel}</label>
-      <input type="text" inputmode="decimal" id="close-${kind}-balance" value="${esc(input.ending_balance)}" ${input.enabled?'':'disabled'}>
+    <div class="field nf-field close-target"><label for="close-${kind}-balance">${inputLabel}</label>
+      <input type="text" inputmode="decimal" id="close-${kind}-balance" class="nf-input num" value="${esc(input.ending_balance)}" ${input.enabled?'':'disabled'}>
     </div>
-    <div class="summary-grid close-summary">
-      <div class="stat"><div class="n">${money(row.workbook_balance)}</div><div class="l">Workbook balance</div></div>
-      <div class="stat"><div class="n ${row.pending_effect<0?'bad':row.pending_effect>0?'good':''}">${money(row.pending_effect)}</div><div class="l">Pending activity</div></div>
-      <div class="stat"><div class="n">${money(row.projected_balance)}</div><div class="l">Projected before plug</div></div>
-      <div class="stat"><div class="n">${moneyOrDash(row.ending_balance)}</div><div class="l">Ending balance</div></div>
-      <div class="stat"><div class="n ${row.adjustment<0?'bad':row.adjustment>0?'good':''}">${moneyOrDash(row.adjustment)}</div><div class="l">Adjustment</div></div>
+    <div class="nf-stats nf-stats--inset close-summary">
+      ${stat('Workbook balance',money(row.workbook_balance))}
+      ${stat('Pending activity',signedMoney(row.pending_effect),signClass(row.pending_effect))}
+      ${stat('Projected before plug',money(row.projected_balance))}
+      ${stat('Ending balance',moneyOrDash(row.ending_balance))}
+      ${stat('Adjustment',row.adjustment==null?moneyOrDash(row.adjustment):signedMoney(row.adjustment),signClass(row.adjustment))}
     </div>
-    <div class="close-entry ${input.enabled?'':'muted'}">${entryText}${row.staged?' <span class="badge categorized">Staged</span>':''}</div>
-  </div>`;
+    <div class="close-entry ${input.enabled?'':'muted'}">${entryText}${row.staged?' <span class="nf-badge nf-badge--gain">Staged</span>':''}</div>
+  </section>`;
 }
 
 function renderClose(){
-  if(!State.closeData||!State.closeInputs)return '<div class="panel"><div class="empty">Loading month close…</div></div>';
+  if(!State.closeData||!State.closeInputs)return `<section class="nf-panel" aria-label="Loading month close"><div class="nf-state empty" role="status"><span class="visually-hidden">Loading month close…</span><span class="nf-skel jn-skel-wide"></span><span class="nf-skel jn-skel-mid"></span></div></section>`;
   const warnings=State.closeData.warnings||[], blockers=State.closeData.blockers||[];
-  return `<div class="panel">
-    <div class="close-toolbar">
-      <div><h2>Month-end closing assistant</h2><div class="hint">Reconcile the workbook and pending Post queue to actual ending balances.</div></div>
-      <div class="field"><label>Month to close</label><input type="month" id="close-month" value="${esc(State.closeMonth)}"></div>
+  return `<section class="nf-panel">
+    <div class="close-toolbar nf-panel-head">
+      <div><h2 class="nf-panel-title">Month-end closing assistant</h2><div class="hint nf-note">Reconcile the workbook and pending Post queue to actual ending balances.</div></div>
+      <div class="field nf-field"><label for="close-month">Month to close</label><input type="month" id="close-month" class="nf-input" value="${esc(State.closeMonth)}"></div>
     </div>
     ${warnings.map(message=>`<div class="close-alert warning">${esc(message)}</div>`).join('')}
     ${blockers.map(message=>`<div class="close-alert blocker">${esc(message)}</div>`).join('')}
-  </div>
-  <div class="close-grid">${renderCloseCard('investment')}${renderCloseCard('transit')}</div>
-  <div class="panel">
-    <div class="row">
-      <button id="close-calculate">Calculate preview</button>
-      <button class="primary" id="close-stage" ${State.closeData.can_stage&&!State.closeDirty?'':'disabled'}>Stage adjustments</button>
-      <span class="hint" id="close-preview-state">${State.closeDirty?'Inputs changed — calculate a new preview before staging.':`Entries will be dated ${esc(State.closeData.closing_date)}.`}</span>
+  </section>
+  ${renderCloseCard('investment')}${renderCloseCard('transit')}
+  <section class="nf-panel">
+    <div class="row row-center">
+      <button type="button" class="nf-btn" id="close-calculate">Calculate preview</button>
+      <button type="button" class="nf-btn nf-btn--primary" id="close-stage" ${State.closeData.can_stage&&!State.closeDirty?'':'disabled'}>Stage adjustments</button>
+      <span class="hint nf-note" id="close-preview-state" role="status">${State.closeDirty?'Inputs changed — calculate a new preview before staging.':`Entries will be dated ${esc(State.closeData.closing_date)}.`}</span>
     </div>
-  </div>`;
+  </section>`;
 }
 
 function readClosePayload(){
@@ -728,23 +762,23 @@ function wireClose(){
 // date) and recorded as a batch, so they can be corrected under Recent batches.
 function renderManual(){
   return `
-  <div class="panel">
-    <h2>Manual entry</h2>
-    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Debit</th><th>Credit</th><th class="right">Amount</th><th>Note</th><th></th></tr></thead><tbody>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Manual entry</h2></div>
+    <div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr><th>Date</th><th>Debit</th><th>Credit</th><th class="num">Amount</th><th>Note</th><th><span class="visually-hidden">Remove</span></th></tr></thead><tbody>
       ${State.manualLines.map((l,i)=>`<tr data-i="${i}">
-        <td><input type="date" class="mn-field" data-key="posting_date" value="${esc(l.posting_date)}"></td>
-        <td>${accountInput('class="mn-field" data-key="debit"',l.debit)}</td>
-        <td>${accountInput('class="mn-field" data-key="credit"',l.credit)}</td>
-        <td class="right"><input type="number" step="0.01" min="0" class="mn-field" data-key="amount" value="${esc(l.amount)}" style="width:100px"></td>
-        <td><input type="text" class="mn-field" data-key="note" value="${esc(l.note)}" placeholder="Note"></td>
-        <td><button class="ghost mn-remove" title="Remove line" ${State.manualLines.length>1?'':'disabled'}>×</button></td>
+        <td><input type="date" class="mn-field nf-input" data-key="posting_date" aria-label="Date, line ${i+1}" value="${esc(l.posting_date)}"></td>
+        <td>${accountInput(`class="mn-field nf-input" data-key="debit" aria-label="Debit account, line ${i+1}"`,l.debit)}</td>
+        <td>${accountInput(`class="mn-field nf-input" data-key="credit" aria-label="Credit account, line ${i+1}"`,l.credit)}</td>
+        <td class="num"><input type="number" step="0.01" min="0" class="mn-field nf-input num jn-amount-input" data-key="amount" aria-label="Amount, line ${i+1}" value="${esc(l.amount)}"></td>
+        <td><input type="text" class="mn-field nf-input" data-key="note" aria-label="Note, line ${i+1}" value="${esc(l.note)}" placeholder="Note"></td>
+        <td><button type="button" class="mn-remove nf-btn nf-btn--icon" title="Remove line" aria-label="Remove line ${i+1}" ${State.manualLines.length>1?'':'disabled'}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></td>
       </tr>`).join('')}
     </tbody></table></div>
-    <div class="row" style="margin-top:10px">
-      <button class="ghost" id="mn-add">+ Add line</button>
-      <button class="primary" id="mn-write">Write to workbook</button>
+    <div class="row row-center jn-actions">
+      <button type="button" class="nf-btn" id="mn-add">Add line</button>
+      <button type="button" class="nf-btn nf-btn--primary" id="mn-write">Write to workbook</button>
     </div>
-  </div>`;
+  </section>`;
 }
 
 function wireManual(){
@@ -786,41 +820,41 @@ function wireManual(){
 function renderPost(){
   const p=State.preview;
   return renderManual()+`
-  <div class="panel">
-    <h2>Post to the Journal</h2>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Post to the Journal</h2></div>
     <div class="row">
-      <div class="field"><label>Posting date</label><input type="date" id="post-date" value="${State.postingDate}"></div>
-      <button class="primary" id="post-preview-btn">Preview</button>
-      <button class="primary" id="post-btn" ${p&&p.lines.length?'':'disabled'}>Post to workbook</button>
+      <div class="field nf-field"><label for="post-date">Posting date</label><input type="date" id="post-date" class="nf-input" value="${State.postingDate}"></div>
+      <button type="button" class="nf-btn" id="post-preview-btn">Preview</button>
+      <button type="button" class="nf-btn nf-btn--primary" id="post-btn" ${p&&p.lines.length?'':'disabled'}>Post to workbook</button>
     </div>
-  </div>
-  ${p?`<div class="panel">
-    <h2>Preview — ${p.lines.length} line(s)</h2>
-    ${p.skipped.length?`<div class="hint">${p.skipped.length} categorized row(s) skipped (no category or zero amount) — check the Review tab.</div>`:''}
-    ${p.lines.length?`<div class="table-wrap"><table><thead><tr><th>Debit</th><th>Credit</th><th class="right">Amount</th><th>Note</th><th class="right">Components</th></tr></thead><tbody>
-      ${p.lines.map(l=>`<tr><td>${esc(l.debit)}</td><td>${esc(l.credit)}</td><td class="right">${money(l.amount)}</td><td class="wrap">${esc(l.note)}</td><td class="right muted">${l.components.length}</td></tr>`).join('')}
-    </tbody></table></div>`:'<div class="empty">Nothing to post yet — categorize some transactions first.</div>'}
-  </div>`:''}
-  <div class="panel">
-    <h2>Recent batches</h2>
-    ${State.batches.length?`<div class="table-wrap"><table><thead><tr><th></th><th>Posted</th><th>Posting date</th><th class="right">Lines</th><th>Rows</th></tr></thead><tbody>
+  </section>
+  ${p?`<section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Preview — ${p.lines.length} line(s)</h2></div>
+    ${p.skipped.length?`<div class="hint nf-note">${p.skipped.length} categorized row(s) skipped (no category or zero amount) — check the Review tab.</div>`:''}
+    ${p.lines.length?`<div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr><th>Debit</th><th>Credit</th><th class="num">Amount</th><th>Note</th><th class="num">Components</th></tr></thead><tbody>
+      ${p.lines.map(l=>`<tr><td>${esc(l.debit)}</td><td>${esc(l.credit)}</td><td class="num">${money(l.amount)}</td><td class="wrap">${esc(l.note)}</td><td class="num muted">${l.components.length}</td></tr>`).join('')}
+    </tbody></table></div>`:emptyState('Nothing to post yet — categorize some transactions first.','')}
+  </section>`:''}
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Recent batches</h2></div>
+    ${State.batches.length?`<div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr><th class="jn-check-col"><span class="visually-hidden">Show lines</span></th><th>Posted</th><th>Posting date</th><th class="num">Lines</th><th>Rows</th></tr></thead><tbody>
       ${State.batches.map(batchRowsHtml).join('')}
-    </tbody></table></div>`:'<div class="empty">No batches posted yet.</div>'}
-  </div>`;
+    </tbody></table></div>`:emptyState('No batches posted yet.','Preview and post categorized transactions above; each post becomes a batch you can correct here.')}
+  </section>`;
 }
 
 function batchRowsHtml(b){
   const expanded=State.expandedBatch===b.batch_id;
-  const header=`<tr><td><button class="ghost batch-toggle" data-batch="${esc(b.batch_id)}">${expanded?'▾':'▸'}</button></td>
-    <td>${esc(b.posted_at)}</td><td>${esc(b.posting_date)}</td><td class="right">${b.line_count}</td><td>${b.first_row}–${b.last_row}</td></tr>`;
+  const header=`<tr><td><button type="button" class="batch-toggle nf-btn nf-btn--icon nf-btn--text" data-batch="${esc(b.batch_id)}" aria-expanded="${expanded}" aria-label="${expanded?'Hide':'Show'} lines of the batch posted ${esc(b.posted_at)}">${CHEVRON}</button></td>
+    <td>${esc(b.posted_at)}</td><td>${esc(b.posting_date)}</td><td class="num">${b.line_count}</td><td>${b.first_row}–${b.last_row}</td></tr>`;
   if(!expanded)return header;
   return header+`<tr><td></td><td colspan="4">${batchLinesHtml()}</td></tr>`;
 }
 
 function batchLinesHtml(){
-  if(State.batchLines===null)return '<div class="muted">Loading…</div>';
-  if(!State.batchLines.length)return '<div class="empty">No lines found for this batch.</div>';
-  return `<table><thead><tr><th>Date</th><th>Debit</th><th>Credit</th><th class="right">Amount</th><th>Note</th><th></th></tr></thead><tbody>
+  if(State.batchLines===null)return '<div class="nf-state" role="status"><span class="muted">Loading…</span></div>';
+  if(!State.batchLines.length)return emptyState('No lines found for this batch.','');
+  return `<table class="nf-table jn-subtable"><thead><tr><th>Date</th><th>Debit</th><th>Credit</th><th class="num">Amount</th><th>Note</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
     ${State.batchLines.map(lineHtml).join('')}
   </tbody></table>`;
 }
@@ -829,19 +863,19 @@ function lineHtml(l){
   if(State.editingRow!==l.row_number){
     return `<tr data-row="${l.row_number}"${l.amount===0?' class="muted"':''}>
       <td>${esc(l.posting_date)}</td><td>${esc(l.debit)}</td><td>${esc(l.credit)}</td>
-      <td class="right">${money(l.amount)}</td>
+      <td class="num">${money(l.amount)}</td>
       <td class="wrap">${esc(l.note)}</td>
-      <td><button class="ghost ln-edit" data-row="${l.row_number}">Edit</button></td>
+      <td><button type="button" class="ln-edit nf-btn nf-btn--sm" data-row="${l.row_number}">Edit</button></td>
     </tr>`;
   }
-  const hint=l.is_formula?`<tr><td colspan="6" class="hint">This line sums multiple imported transactions — saving replaces it with a single fixed amount.</td></tr>`:'';
+  const hint=l.is_formula?`<tr><td colspan="6" class="hint nf-note jn-hint-cell">This line sums multiple imported transactions — saving replaces it with a single fixed amount.</td></tr>`:'';
   return `<tr data-row="${l.row_number}">
-    <td><input type="date" class="ln-date" value="${esc(l.posting_date)}"></td>
-    <td>${accountInput('class="ln-debit"',l.debit)}</td>
-    <td>${accountInput('class="ln-credit"',l.credit)}</td>
-    <td class="right"><input type="number" step="0.01" class="ln-amount" value="${l.amount}" style="width:100px"></td>
-    <td><input type="text" class="ln-note" value="${esc(l.note)}"></td>
-    <td class="row"><button class="primary ln-save" data-row="${l.row_number}">Save</button><button class="ghost ln-cancel">Cancel</button><button class="danger ln-delete" data-row="${l.row_number}">Delete</button></td>
+    <td><input type="date" class="ln-date nf-input" aria-label="Date" value="${esc(l.posting_date)}"></td>
+    <td>${accountInput('class="ln-debit nf-input" aria-label="Debit account"',l.debit)}</td>
+    <td>${accountInput('class="ln-credit nf-input" aria-label="Credit account"',l.credit)}</td>
+    <td class="num"><input type="number" step="0.01" class="ln-amount nf-input num jn-amount-input" aria-label="Amount" value="${l.amount}"></td>
+    <td><input type="text" class="ln-note nf-input" aria-label="Note" value="${esc(l.note)}"></td>
+    <td><div class="jn-cell-actions"><button type="button" class="ln-save nf-btn nf-btn--sm nf-btn--primary" data-row="${l.row_number}">Save</button><button type="button" class="ln-cancel nf-btn nf-btn--sm">Cancel</button><button type="button" class="ln-delete nf-btn nf-btn--sm nf-btn--danger" data-row="${l.row_number}">Delete</button></div></td>
   </tr>${hint}`;
 }
 
@@ -941,23 +975,23 @@ async function wirePost(){
 // ----------------------------------------------------------------- Rules --
 function renderRules(){
   return `
-  <div class="panel">
-    <h2>Add a rule</h2>
-    <div class="row">
-      <input type="text" id="ru-pattern" placeholder="Pattern, e.g. EXAMPLE MARKET">
-      <select id="ru-match"><option value="contains">Contains</option><option value="regex">Regex</option></select>
-      ${accountInput('id="ru-category"','')}
-      <input type="text" id="ru-note" placeholder="Note">
-      <button class="primary" id="ru-add">Add rule</button>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Add a rule</h2></div>
+    <div class="row row-center">
+      <input type="text" id="ru-pattern" class="nf-input" aria-label="Pattern" placeholder="Pattern, e.g. EXAMPLE MARKET">
+      <select id="ru-match" class="nf-input" aria-label="Match type"><option value="contains">Contains</option><option value="regex">Regex</option></select>
+      ${accountInput('id="ru-category" class="nf-input" aria-label="Category"','')}
+      <input type="text" id="ru-note" class="nf-input" aria-label="Note" placeholder="Note">
+      <button type="button" class="nf-btn nf-btn--primary" id="ru-add">Add rule</button>
     </div>
-  </div>
-  <div class="panel table-wrap">
-    <h2>Learned rules (${State.rules.length})</h2>
-    ${State.rules.length?`<table><thead><tr><th>Pattern</th><th>Type</th><th>Category</th><th>Note</th><th class="right">Hits</th><th></th></tr></thead><tbody>
+  </section>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Learned rules (${State.rules.length})</h2></div>
+    ${State.rules.length?`<div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr><th>Pattern</th><th>Type</th><th>Category</th><th>Note</th><th class="num">Hits</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
       ${State.rules.map(r=>`<tr><td>${esc(r.pattern)}</td><td>${esc(r.match_type)}</td><td>${esc(r.category)}</td><td class="wrap">${esc(r.note||'')}</td>
-        <td class="right">${r.hits}</td><td><button class="danger ru-delete" data-id="${r.id}">Delete</button></td></tr>`).join('')}
-    </tbody></table>`:'<div class="empty">No rules yet.</div>'}
-  </div>`;
+        <td class="num">${r.hits}</td><td><button type="button" class="ru-delete nf-btn nf-btn--sm nf-btn--danger" data-id="${r.id}">Delete</button></td></tr>`).join('')}
+    </tbody></table></div>`:emptyState('No rules yet.','Add one above, or categorize a row on the Review tab and a rule is learned from it.')}
+  </section>`;
 }
 
 function wireRules(){
@@ -982,22 +1016,22 @@ const KIND_LABELS={asset:'Asset',liability:'Liability',income:'Income',expense:'
 
 function renderAccounts(){
   return `
-  <div class="panel">
-    <h2>Add an account</h2>
-    <div class="row">
-      <input type="text" id="ac-name" placeholder="Account name, e.g. High-Interest Savings">
-      <select id="ac-kind"><option value="asset">Asset</option><option value="liability">Liability</option></select>
-      <input type="number" id="ac-balance" step="0.01" value="0" title="Opening balance" placeholder="Opening balance">
-      <button class="primary" id="ac-add">Add account</button>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Add an account</h2></div>
+    <div class="row row-center">
+      <input type="text" id="ac-name" class="nf-input" aria-label="Account name" placeholder="Account name, e.g. High-Interest Savings">
+      <select id="ac-kind" class="nf-input" aria-label="Account type"><option value="asset">Asset</option><option value="liability">Liability</option></select>
+      <input type="number" id="ac-balance" class="nf-input num" step="0.01" value="0" title="Opening balance" aria-label="Opening balance" placeholder="Opening balance">
+      <button type="button" class="nf-btn nf-btn--primary" id="ac-add">Add account</button>
     </div>
-    <div class="hint">Adds a row to the workbook's Ledger sheet and to your profile, so the account shows in the account lists and on the Report balance sheet. Close the workbook in Excel first.</div>
-  </div>
-  <div class="panel table-wrap">
-    <h2>Accounts and categories (${State.accounts.length})</h2>
-    <table><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody>
+    <div class="hint nf-note">Adds a row to the workbook's Ledger sheet and to your profile, so the account shows in the account lists and on the Report balance sheet. Close the workbook in Excel first.</div>
+  </section>
+  <section class="nf-panel">
+    <div class="nf-panel-head"><h2 class="nf-panel-title">Accounts and categories (${State.accounts.length})</h2></div>
+    <div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody>
       ${State.accounts.map(a=>`<tr><td>${esc(a)}</td><td>${esc(KIND_LABELS[State.kinds[a]]||'Other')}</td></tr>`).join('')}
-    </tbody></table>
-  </div>`;
+    </tbody></table></div>
+  </section>`;
 }
 
 function wireAccounts(){
@@ -1019,7 +1053,11 @@ function wireAccounts(){
 
 // ------------------------------------------------------------------- Tabs --
 async function render(){
-  $$('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===State.tab));
+  $$('#tabs button').forEach(b=>{
+    const on=b.dataset.tab===State.tab;
+    b.classList.toggle('active',on);
+    if(on)b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+  });
   const pos=captureViewPosition();
   const view=$('#view');
   if(State.tab==='import'){view.innerHTML=renderImport();wireImport()}
@@ -1056,6 +1094,7 @@ $$('#tabs button').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.ta
     await render();
   }catch(e){
     $('#workbook-status').textContent='Failed to load — is the workbook open elsewhere?';
+    $('#view').innerHTML=`<section class="nf-panel"><div class="nf-state nf-state--error" role="alert"><div class="nf-state-title">Could not load the journal</div><p>${esc(e.message)}</p><p>Close the workbook in Excel if it is open, then reload the page.</p></div></section>`;
     toast(e.message,false);
   }
 })();

@@ -44,17 +44,22 @@ _ASSET_MIME = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain; charset=utf-8",
 }
 # Explicit allowlist: static assets never take an arbitrary filename from the
 # URL, so there's no path-traversal surface to worry about.
 _ASSETS = {
     "shell.html",
-    "theme.css", "hub.js", "combobox.js",
+    "theme.css", "tokens.css", "base.css", "hub.js", "combobox.js",
     "budget.css", "budget.js",
     "budget-plan.css", "budget-plan.js",
     "retirement.css", "retirement.js",
     "portfolio.css", "portfolio.js",
     "journal.css", "journal.js",
+    "chart.umd.min.js", "chart-theme.js", "OFL.txt",
+    "plex-sans-400.woff2", "plex-sans-500.woff2", "plex-sans-600.woff2",
+    "plex-mono-400.woff2",
 }
 
 _ERROR_STATUS: dict[type[Exception], HTTPStatus] = {

@@ -20,6 +20,7 @@ window.HubRetirement = (() => {
   };
   const RATE_FIELDS = new Set(['nominal_return', 'annual_volatility', 'inflation_rate', 'effective_tax_rate']);
   const MONEY_FIELDS = new Set(['starting_portfolio', 'annual_spending', 'annual_retirement_income', 'annual_contribution']);
+  const SCHEDULE_NAME_LABELS = {income:'Income name', spending:'Spending phase name', event:'Event name'};
   const SCHEDULES = {
     income: {key:'income_streams', container:'rt-income-streams', empty:'rt-income-empty', amount:'annual_amount'},
     spending: {key:'spending_phases', container:'rt-spending-phases', empty:'rt-spending-empty', amount:'annual_amount'},
@@ -189,10 +190,12 @@ window.HubRetirement = (() => {
 
   function addInput(fields, type, index, name, value, options={}) {
     const field = document.createElement('label');
+    field.className = 'nf-field';
     const caption = document.createElement('span');
-    caption.className = 'schedule-field-label';
+    caption.className = 'nf-field-label schedule-field-label';
     caption.textContent = options.label || name;
     const input = document.createElement('input');
+    input.className = 'nf-input';
     input.dataset.field = name;
     input.setAttribute('aria-label', options.label || name);
     input.placeholder = options.placeholder || '';
@@ -231,7 +234,7 @@ window.HubRetirement = (() => {
       wrapper.className = 'schedule-row';
       const fields = document.createElement('div');
       fields.className = 'schedule-fields';
-      addInput(fields, type, index, 'name', row.name, {wide:true, label:`${type} name`, placeholder:'Name'});
+      addInput(fields, type, index, 'name', row.name, {wide:true, label:SCHEDULE_NAME_LABELS[type], placeholder:'Name'});
       addInput(fields, type, index, config.amount, row[config.amount], {
         wide:type !== 'event', money:true, label:type === 'event' ? 'Signed event amount' : 'Annual amount', placeholder:'Amount',
       });
@@ -243,9 +246,9 @@ window.HubRetirement = (() => {
       }
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'schedule-remove';
+      remove.className = 'nf-btn nf-btn--icon schedule-remove';
       remove.setAttribute('aria-label', `Remove ${type} row`);
-      remove.textContent = '×';
+      remove.append(removeIcon());
       remove.addEventListener('click', () => {
         scheduleValues[type].splice(index, 1);
         renderSchedule(type);
@@ -254,7 +257,28 @@ window.HubRetirement = (() => {
       wrapper.append(fields, remove);
       container.appendChild(wrapper);
     });
-    $(config.empty).style.display = scheduleValues[type].length ? 'none' : 'block';
+    const count = scheduleValues[type].length;
+    $(config.empty).hidden = count > 0;
+    const badge = container.closest('.schedule-card')?.querySelector('.schedule-count');
+    if (badge) {
+      badge.hidden = count === 0;
+      badge.textContent = `${count} ${count === 1 ? 'row' : 'rows'}`;
+    }
+  }
+
+  function removeIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M4 4l8 8M12 4l-8 8');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1.5');
+    path.setAttribute('stroke-linecap', 'round');
+    svg.append(path);
+    return svg;
   }
 
   function addSchedule(type) {
@@ -385,9 +409,8 @@ window.HubRetirement = (() => {
       }
     } catch (e) { /* forecast validation reports incomplete inputs */ }
     $('rt-source-status').textContent = messages.join(' ');
-    $('rt-open-portfolio').style.display =
-      live.defaults.starting_portfolio == null || (source.portfolio_stale_days != null && source.portfolio_stale_days >= 1)
-        ? 'inline' : 'none';
+    $('rt-open-portfolio').hidden =
+      !(live.defaults.starting_portfolio == null || (source.portfolio_stale_days != null && source.portfolio_stale_days >= 1));
   }
 
   function cppOasEstimate(dateOfBirth, cppStartDate, oasStartDate, cppBasis, oasBasis, basis) {
@@ -617,13 +640,13 @@ window.HubRetirement = (() => {
       ctx.lineTo(x, chartArea.bottom);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.font = `600 12px ${Chart.defaults.font.family}`;
       ctx.textBaseline = 'top';
       const padding = 5;
       const labelWidth = ctx.measureText(options.label).width + padding * 2;
       const labelX = Math.min(Math.max(x + 6, chartArea.left), chartArea.right - labelWidth);
       const labelY = chartArea.top + 6;
-      ctx.fillStyle = 'rgba(19, 25, 37, .92)';
+      ctx.fillStyle = NFChart.color('paper-2', .92);
       ctx.fillRect(labelX, labelY, labelWidth, 21);
       ctx.fillStyle = options.color;
       ctx.fillText(options.label, labelX + padding, labelY + 4);
@@ -670,12 +693,12 @@ window.HubRetirement = (() => {
     const retirementAge = ageAtDate($('rt-birth-date').value, data.retirement_start_date);
     const retirementLabel = `Retirement · ${formatDate(data.retirement_start_date)}`
       + (retirementAge == null ? '' : ` (Age: ${Math.round(retirementAge)})`);
-    const markerColor = getComputedStyle(document.documentElement).getPropertyValue('--red').trim() || '#ff6b6b';
+    const markerColor = NFChart.color('ink-2');
     const baseAge = rows.length ? rows[0].age : null;
     const definitions = [
-      {key:'p10', label:'P10', color:'#f6c85f', dash:[6, 4]},
-      {key:'p50', label:'Median', color:'#6c8cff', dash:[]},
-      {key:'p90', label:'P90', color:'#42d6a4', dash:[6, 4]},
+      {key:'p10', label:'P10', color:NFChart.color('warn'), dash:[6, 4]},
+      {key:'p50', label:'Median', color:NFChart.color('accent'), dash:[]},
+      {key:'p90', label:'P90', color:NFChart.color('gain'), dash:[6, 4]},
     ];
     chart = new Chart($('rt-chart'), {
       type:'line',
@@ -696,7 +719,6 @@ window.HubRetirement = (() => {
         interaction:{mode:'nearest', axis:'x', intersect:false},
         plugins:{
           retirementMarker:{xValue:retirementOffset, label:retirementLabel, color:markerColor},
-          legend:{labels:{boxWidth:10, usePointStyle:true}},
           tooltip:{callbacks:{
             title:items => {
               if (!items.length) return '';
@@ -711,16 +733,17 @@ window.HubRetirement = (() => {
             type:'linear', min:0, max:chartHorizonYears,
             title:{display:true, text: baseAge == null ? 'Years from forecast start' : 'Age'},
             grid:{display:false},
-            ticks:{callback:value => baseAge == null ? value + 'y' : Math.round(baseAge + value)},
+            ticks:{callback:value => baseAge == null ? Math.round(value) + 'y' : Math.round(baseAge + value)},
           },
-          y:{beginAtZero:true, grid:{color:'rgba(41,51,72,.65)'}, ticks:{callback:value => money(value)}},
+          y:{beginAtZero:true, grid:{color:NFChart.color('grid')}, ticks:{callback:value => money(value)}},
         },
       },
     });
     $('rt-chart').setAttribute(
       'aria-label',
-      `Monte Carlo portfolio range. A red dotted line marks retirement on ${formatDate(data.retirement_start_date)}.`,
+      `Monte Carlo portfolio range: P10, median and P90 balance paths. A dotted line marks retirement on ${formatDate(data.retirement_start_date)}.`,
     );
+    $('rt-chart').closest('.retirement-chart').classList.add('is-ready');
   }
 
   function renderPercentiles(prefix, values, formatter) {

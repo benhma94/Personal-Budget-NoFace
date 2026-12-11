@@ -15,7 +15,10 @@
   function activate(view) {
     activeView = view;
     NAV.querySelectorAll('button').forEach(button => {
-      button.classList.toggle('active', button.dataset.view === view);
+      const isActive = button.dataset.view === view;
+      button.classList.toggle('active', isActive);
+      if (isActive) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
     });
     VIEWS.forEach(candidate => {
       const section = document.getElementById('view-' + candidate);

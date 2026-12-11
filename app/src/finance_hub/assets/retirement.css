@@ -1,130 +1,122 @@
-/* Retirement runway view. Every selector is scoped to avoid collisions with
-   the Budget, Portfolio, and Journal views in the shared document. */
-.view-retirement.hub-view { padding: 28px; }
-.view-retirement .retirement-shell { max-width: 1480px; margin: auto; }
-.view-retirement .retirement-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 22px; }
-.view-retirement .eyebrow, .view-retirement .label, .view-retirement .assumption-grid label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.view-retirement h2 { font-size: 32px; letter-spacing: -.8px; margin: 3px 0; }
-.view-retirement .retirement-sub, .view-retirement .panel-note, .view-retirement .source-note, .view-retirement .scenario-note, .view-retirement .assumption-help { color: var(--muted); font-size: 12px; }
-.view-retirement .secondary-button { padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; font: inherit; }
-.view-retirement .secondary-button:hover { border-color: var(--blue); }
-.view-retirement .source-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 12px; }
-.view-retirement .source-card, .view-retirement .retirement-panel, .view-retirement .scenario-card, .view-retirement .probability-card { background: linear-gradient(145deg, rgba(28,36,51,.96), rgba(19,25,37,.96)); border: 1px solid var(--line); border-radius: 14px; }
-.view-retirement .source-card { padding: 17px 18px; }
-.view-retirement .source-value { font-size: 24px; font-weight: 720; letter-spacing: -.5px; margin: 6px 0 2px; }
-.view-retirement .source-status { color: var(--gold); font-size: 12px; min-height: 18px; display: inline; }
-.view-retirement .text-button { border: 0; background: none; color: var(--blue); font: inherit; font-size: 12px; cursor: pointer; padding: 0 0 0 7px; display: none; }
-.view-retirement .forecast-error { color: var(--red); min-height: 20px; margin: 5px 0 9px; font-size: 12px; }
-.view-retirement .retirement-grid { display: grid; grid-template-columns: 1.25fr .75fr; gap: 18px; margin-bottom: 18px; }
-.view-retirement .retirement-panel { padding: 20px; min-width: 0; }
-.view-retirement .panel-title { font-weight: 650; font-size: 15px; }
-.view-retirement .panel-note { margin-top: 3px; }
-.view-retirement .assumption-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 17px; }
-.view-retirement .assumption-grid label { display: block; }
-.view-retirement .assumption-grid input { width: 100%; margin-top: 6px; background: var(--panel); color: var(--text); color-scheme: dark; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font: inherit; }
-.view-retirement .assumption-grid input:focus { outline: 1px solid var(--blue); border-color: var(--blue); }
-.view-retirement .assumption-input-note { display: block; min-height: 13px; margin-top: 5px; color: var(--blue); font-size: 10px; letter-spacing: 0; text-transform: none; }
-.view-retirement .assumption-help { margin-top: 14px; line-height: 1.5; }
-.view-retirement .metric-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 17px; }
-.view-retirement .metric { background: var(--panel); border-radius: 9px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.view-retirement .metric-value { font-size: 20px; font-weight: 700; white-space: nowrap; }
-.view-retirement .benefit-calculator { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 18px; }
-.view-retirement .benefit-heading { margin-bottom: 12px; }
-.view-retirement .benefit-section { background: var(--panel); border-radius: 9px; padding: 12px 14px; margin-top: 10px; }
-.view-retirement .benefit-name { color: var(--blue); font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 7px; }
-.view-retirement .benefit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: baseline; color: var(--muted); font-size: 11px; padding: 4px 0; }
-.view-retirement .benefit-row strong { color: var(--text); font-size: 12px; font-weight: 650; text-align: right; }
-.view-retirement .benefit-row input { width: 150px; background: var(--panel2); color: var(--text); color-scheme: dark; border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; font: inherit; font-size: 12px; text-align: right; }
-.view-retirement .benefit-row input:focus { outline: 1px solid var(--blue); border-color: var(--blue); }
-.view-retirement .benefit-control { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.view-retirement .benefit-control small { min-height: 12px; color: var(--blue); font-size: 10px; }
-.view-retirement .benefit-row.benefit-result { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 9px; }
-.view-retirement .benefit-row.benefit-result strong { color: var(--mint); font-size: 14px; }
-.view-retirement .benefit-total { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; padding: 13px 14px 5px; color: var(--muted); font-size: 11px; }
-.view-retirement .benefit-total strong { color: var(--text); font-size: 18px; white-space: nowrap; }
-.view-retirement .schedules-panel { margin-bottom: 18px; }
-.view-retirement .cash-flow-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.view-retirement .schedule-card { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 14px; min-width: 0; }
-.view-retirement .schedule-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.view-retirement .schedule-title { font-size: 13px; font-weight: 650; }
-.view-retirement .schedule-note, .view-retirement .schedule-empty { color: var(--muted); font-size: 11px; }
-.view-retirement .schedule-empty { padding: 8px 0 2px; }
-.view-retirement .schedule-add, .view-retirement .schedule-remove { border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); color: var(--text); font: inherit; cursor: pointer; }
-.view-retirement .schedule-add { padding: 5px 9px; font-size: 11px; }
-.view-retirement .schedule-add:hover { border-color: var(--blue); }
-.view-retirement .schedule-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 7px; border-top: 1px solid var(--line); padding: 10px 0; }
-.view-retirement .schedule-row:first-child { border-top: 0; padding-top: 0; }
-.view-retirement .schedule-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; min-width: 0; }
-.view-retirement .schedule-fields .wide { grid-column: 1 / -1; }
-.view-retirement .schedule-fields label { min-width: 0; color: var(--muted); font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
-.view-retirement .schedule-field-label { display: block; margin: 0 0 3px 2px; }
-.view-retirement .schedule-fields input { min-width: 0; width: 100%; background: var(--panel2); color: var(--text); color-scheme: dark; border: 1px solid var(--line); border-radius: 7px; padding: 7px 8px; font: inherit; font-size: 11px; }
-.view-retirement .schedule-fields input:focus { outline: 1px solid var(--blue); border-color: var(--blue); }
-.view-retirement .schedule-remove { align-self: start; height: 31px; color: var(--muted); font-size: 17px; }
-.view-retirement .schedule-remove:hover { color: var(--red); border-color: var(--red); }
-.view-retirement .probability-cards { display: grid; grid-template-columns: .8fr 1.1fr 1.1fr; gap: 18px; margin-bottom: 18px; }
-.view-retirement .probability-card { padding: 20px; min-width: 0; }
-.view-retirement .probability-card.success { border-top: 3px solid var(--mint); }
-.view-retirement .probability-value { font-size: 36px; font-weight: 760; letter-spacing: -.8px; margin: 6px 0 2px; }
-.view-retirement .percentile-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
-.view-retirement .percentile-list span { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
-.view-retirement .percentile-list strong { color: var(--text); font-size: 16px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
-.view-retirement .scenario-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 18px; }
-.view-retirement .scenario-card { padding: 20px; border-top-width: 3px; }
-.view-retirement .scenario-card.conservative { border-top-color: var(--gold); }
-.view-retirement .scenario-card.base { border-top-color: var(--blue); }
-.view-retirement .scenario-card.optimistic { border-top-color: var(--mint); }
-.view-retirement .scenario-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .09em; }
-.view-retirement .runway { font-size: 28px; font-weight: 730; margin: 6px 0 2px; }
-.view-retirement .scenario-return { font-size: 12px; margin-bottom: 5px; }
-.view-retirement .chart-panel { margin-bottom: 16px; }
-.view-retirement .title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
-.view-retirement .chart-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.view-retirement .zoom-control { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
-.view-retirement .zoom-control span { min-width: 46px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
-.view-retirement .zoom-control input[type="range"] { width: 120px; accent-color: var(--blue); cursor: pointer; }
-.view-retirement .section-heading { margin: 22px 2px 12px; }
-.view-retirement .retirement-chart { height: 330px; position: relative; }
-.view-retirement .retirement-disclaimer { color: var(--muted); font-size: 11px; line-height: 1.55; text-align: center; max-width: 900px; margin: 0 auto; }
+/* Retirement view (#view-retirement), scoped under .view-retirement. Layout,
+   panels, stat rows, buttons, fields, disclosures and states come from the
+   shared nf-* components in theme.css; this file holds only what is specific
+   to the Retirement planner: the notices line, the sticky inputs column and
+   its fieldsets, the CPP + OAS calculator, the scheduled cash-flow rows, the
+   percentile figures, the chart and its zoom, and the disclaimer. */
 
-/* Compact tier for small laptops. */
+/* Notices under the source figures: source status, the Portfolio link and
+   forecast validation errors. The block collapses when all three are empty. */
+.view-retirement .rt-notices { display: flex; flex-direction: column; gap: var(--space-2xs); font-size: var(--text-sm); }
+.view-retirement .rt-notices > p { margin: 0; }
+.view-retirement .rt-notices:not(:has(.source-status:not(:empty))):not(:has(.open-portfolio:not([hidden]))):not(:has(.forecast-error:not(:empty))) { display: none; }
+.view-retirement .rt-source-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
+.view-retirement .rt-source-line:not(:has(.source-status:not(:empty))):not(:has(.open-portfolio:not([hidden]))) { display: none; }
+.view-retirement .source-status:empty { display: none; }
+.view-retirement .forecast-error { color: var(--color-loss); font-weight: 500; }
+.view-retirement .forecast-error:empty { display: none; }
+
+/* Two-column workspace: inputs on 5 columns, results on 7 */
+.view-retirement .rt-results { display: flex; flex-direction: column; gap: var(--space-md); }
+.view-retirement .rt-panel-note { margin: var(--space-3xs) 0 0; }
+@media (min-width: 1051px) {
+  .view-retirement .rt-inputs { position: sticky; top: var(--space-md); max-height: calc(100vh - var(--space-xl)); max-height: calc(100dvh - var(--space-xl)); overflow-y: auto; overscroll-behavior: contain; }
+}
+
+/* Input groups: each fieldset, the calculator and the schedules sit under a rule */
+.view-retirement .assumption-grid { margin: 0; }
+.view-retirement .rt-group { margin: 0; padding: var(--space-sm) 0 var(--space-md); border: 0; border-top: var(--rule-hair) solid var(--color-rule); min-width: 0; }
+/* A floated legend stops interrupting the fieldset's top rule */
+.view-retirement .rt-group-title { float: left; width: 100%; margin: 0 0 var(--space-xs); padding: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.3; color: var(--color-ink); }
+.view-retirement .rt-group-note { clear: both; margin: 0 0 var(--space-sm); }
+.view-retirement .rt-fields { clear: both; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-sm); row-gap: 0; }
+/* Each field spans three shared rows (label, input, note) so inputs line up
+   across a row even when one label wraps. */
+.view-retirement .rt-fields > .nf-field { grid-row: span 3; display: grid; grid-template-rows: subgrid; row-gap: var(--space-2xs); padding-bottom: var(--space-sm); }
+.view-retirement .rt-fields > .nf-field > .nf-field-label { align-self: end; }
+.view-retirement .rt-inputs .nf-input { width: 100%; font-variant-numeric: tabular-nums; }
+.view-retirement .assumption-input-note { font-size: var(--text-xs); color: var(--color-ink-2); font-variant-numeric: tabular-nums; }
+.view-retirement .assumption-input-note:empty { display: none; }
+
+/* How these inputs are used */
+.view-retirement .rt-help { border-top: var(--rule-hair) solid var(--color-rule); padding: var(--space-xs) 0 var(--space-sm); }
+.view-retirement .assumption-help { margin: 0 0 var(--space-xs); max-width: 72ch; line-height: 1.5; }
+.view-retirement .assumption-help:last-child { margin-bottom: 0; }
+.view-retirement .assumption-help:empty { display: none; }
+
+/* CPP + OAS calculator: one column per benefit, then the combined total */
+.view-retirement .benefit-calculator { font-variant-numeric: tabular-nums; }
+.view-retirement .benefit-columns { clear: both; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.view-retirement .benefit-section { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
+.view-retirement .benefit-name { margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-2); }
+.view-retirement .benefit-results { margin: 0; }
+.view-retirement .benefit-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3xs) var(--space-sm); padding: var(--space-2xs) 0; border-top: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); }
+.view-retirement .benefit-row dt { color: var(--color-muted); }
+.view-retirement .benefit-row dd { margin: 0 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
+.view-retirement .benefit-row.benefit-result dd { font-weight: 600; }
+.view-retirement .benefit-total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule-2); font-weight: 600; }
+.view-retirement .benefit-total strong { font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Scheduled cash flows: three disclosure groups, each with its rows and Add */
+.view-retirement .schedules-panel { padding-bottom: 0; }
+.view-retirement .schedule-card { border-top: var(--rule-hair) solid var(--color-rule); padding: var(--space-xs) 0; }
+.view-retirement .schedule-card > summary { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-xs); width: 100%; }
+.view-retirement .schedule-title { font-size: var(--text-md); font-weight: 600; color: var(--color-ink); }
+.view-retirement .schedule-note { font-weight: 400; color: var(--color-muted); }
+.view-retirement .schedule-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.view-retirement .schedule-body { display: flex; flex-direction: column; gap: var(--space-xs); }
+.view-retirement .schedule-rows:empty { display: none; }
+.view-retirement .schedule-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.view-retirement .schedule-empty { color: var(--color-muted); }
+.view-retirement .schedule-add { margin-left: auto; }
+.view-retirement .schedule-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-xs); padding: var(--space-sm) 0; border-top: var(--rule-hair) solid var(--color-rule); }
+.view-retirement .schedule-row:first-child { border-top: 0; padding-top: var(--space-2xs); }
+.view-retirement .schedule-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); min-width: 0; }
+.view-retirement .schedule-fields .wide { grid-column: 1 / -1; }
+.view-retirement .schedule-fields .nf-input { width: 100%; }
+.view-retirement .schedule-remove { align-self: end; }
+.view-retirement .schedule-remove:hover { color: var(--color-loss); border-color: var(--color-loss); }
+
+/* Monte Carlo results: the ending balance needs the widest column */
+.view-retirement .percentile-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); margin: var(--space-3xs) 0 0; }
+.view-retirement .percentile-list > div { min-width: 0; }
+.view-retirement .percentile-list dt { font-size: var(--text-xs); font-weight: 500; color: var(--color-muted); }
+.view-retirement .percentile-list dd { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (min-width: 1051px) {
+  .view-retirement .probability-cards { grid-template-columns: minmax(0, .7fr) minmax(0, 1.4fr) minmax(0, .9fr); }
+}
+@media (min-width: 1051px) and (max-width: 1300px) {
+  .view-retirement .percentile-list dd { font-size: var(--text-md); }
+}
+
+/* Chart and its zoom */
+.view-retirement .zoom-control { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); }
+.view-retirement .zoom-value { min-width: 10ch; text-align: right; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.view-retirement .zoom-control input[type="range"] { width: 120px; max-width: 40vw; accent-color: var(--color-accent); cursor: pointer; }
+.view-retirement .retirement-chart { position: relative; height: 320px; }
+.view-retirement .chart-placeholder { position: absolute; inset: 0; justify-content: center; align-items: center; text-align: center; padding: var(--space-md); }
+.view-retirement .retirement-chart.is-ready .chart-placeholder { display: none; }
+.view-retirement .rt-state-text { margin: 0; max-width: 44ch; }
+.view-retirement .rt-chart-note { margin: var(--space-xs) 0 0; }
+
+/* Disclaimer at the foot */
+.view-retirement .retirement-disclaimer { margin: 0 auto; max-width: 90ch; text-align: center; line-height: 1.5; }
+
+/* Compact tier for small laptops */
 @media (max-width: 1440px), (max-height: 820px) {
-  .view-retirement.hub-view { padding: 18px; }
-  .view-retirement h2 { font-size: 26px; }
-  .view-retirement .source-cards { gap: 10px; }
-  .view-retirement .source-card { padding: 12px 14px; }
-  .view-retirement .source-value { font-size: 20px; }
-  .view-retirement .retirement-grid, .view-retirement .probability-cards, .view-retirement .scenario-cards { gap: 12px; margin-bottom: 12px; }
-  .view-retirement .retirement-panel, .view-retirement .probability-card, .view-retirement .scenario-card { padding: 14px; }
-  .view-retirement .probability-value { font-size: 28px; }
-  .view-retirement .runway { font-size: 22px; }
   .view-retirement .retirement-chart { height: 270px; }
 }
 
+/* One column below the grid breakpoint: the inputs stop being sticky (above)
+   and the results stat row stacks so the percentile figures keep their room. */
 @media (max-width: 1050px) {
-  .view-retirement .source-cards { grid-template-columns: repeat(2, 1fr); }
-  .view-retirement .retirement-grid { grid-template-columns: 1fr; }
-  .view-retirement .cash-flow-grid { grid-template-columns: 1fr; }
-}
-@media (max-width: 760px) {
-  .view-retirement.hub-view { padding: 14px; }
-  .view-retirement .retirement-top { align-items: stretch; flex-direction: column; }
-  .view-retirement .retirement-top > div { width: 100%; min-width: 0; }
-  .view-retirement .retirement-top .secondary-button { align-self: flex-start; }
-  .view-retirement h2 { max-width: 100%; overflow-wrap: anywhere; }
-  .view-retirement .assumption-grid { grid-template-columns: 1fr; }
-  .view-retirement .probability-cards { grid-template-columns: 1fr; }
-  .view-retirement .scenario-cards { grid-template-columns: 1fr; }
-  .view-retirement h2 { font-size: 27px; }
-  .view-retirement .title-row { align-items: flex-start; flex-direction: column; }
+  .view-retirement .probability-cards { grid-template-columns: minmax(0, 1fr); }
+  .view-retirement .probability-cards > .nf-stat:first-child { border-top: 0; }
 }
 @media (max-width: 520px) {
-  .view-retirement .source-cards { grid-template-columns: 1fr; }
-  .view-retirement .metric { align-items: flex-start; flex-direction: column; }
-  .view-retirement .benefit-row { grid-template-columns: 1fr; gap: 2px; }
-  .view-retirement .benefit-row strong { text-align: left; }
-  .view-retirement .benefit-row input { width: 100%; text-align: left; }
-  .view-retirement .benefit-control { align-items: flex-start; width: 100%; }
-  .view-retirement .benefit-total { align-items: flex-start; flex-direction: column; }
-  .view-retirement .retirement-chart { height: 270px; }
+  .view-retirement .rt-fields, .view-retirement .benefit-columns, .view-retirement .schedule-fields { grid-template-columns: minmax(0, 1fr); }
+  .view-retirement .scenario-cards, .view-retirement .metric-grid { grid-template-columns: minmax(0, 1fr); }
+  .view-retirement .scenario-cards > .nf-stat:nth-child(2), .view-retirement .metric-grid > .nf-stat:nth-child(2) { border-top: var(--rule-hair) solid var(--color-rule); }
+  .view-retirement .retirement-chart { height: 240px; }
+  .view-retirement .percentile-list { grid-template-columns: minmax(0, 1fr); }
 }

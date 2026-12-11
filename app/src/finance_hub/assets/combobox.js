@@ -22,18 +22,21 @@
     return list ? Array.from(list.options, option => option.value) : [];
   }
 
+  // Geometry only: the menu's look comes from theme.css (.combo-menu), which
+  // reads these custom properties for where to sit.
   function place() {
     const rect = input.getBoundingClientRect();
-    menu.style.minWidth = rect.width + 'px';
-    menu.style.left = rect.left + 'px';
+    const set = (name, value) => menu.style.setProperty(name, value);
+    set('--combo-min-width', rect.width + 'px');
+    set('--combo-left', rect.left + 'px');
     // Open upward when there's no room below (e.g. the last table row).
     const below = innerHeight - rect.bottom;
     if (below < 180 && rect.top > below) {
-      menu.style.top = '';
-      menu.style.bottom = (innerHeight - rect.top + 4) + 'px';
+      set('--combo-top', 'auto');
+      set('--combo-bottom', (innerHeight - rect.top + 4) + 'px');
     } else {
-      menu.style.bottom = '';
-      menu.style.top = (rect.bottom + 4) + 'px';
+      set('--combo-bottom', 'auto');
+      set('--combo-top', (rect.bottom + 4) + 'px');
     }
   }
 
@@ -41,6 +44,7 @@
     active = index;
     menu.querySelectorAll('.combo-item').forEach((item, i) => {
       item.classList.toggle('active', i === active);
+      item.setAttribute('aria-selected', String(i === active));
       if (i === active) item.scrollIntoView({block: 'nearest'});
     });
   }

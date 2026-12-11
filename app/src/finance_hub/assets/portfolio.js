@@ -10,9 +10,12 @@ window.HubPortfolio = (() => {
   const CAD2 = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',minimumFractionDigits:2,maximumFractionDigits:2});
   const pct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
   const pctOrDash = v => Number.isFinite(v) ? pct(v) : '—';
-  const PALETTE = ['#5c7cfa','#00e676','#ffd740','#ff6b6b','#a78bfa','#38bdf8','#fb923c','#34d399','#f472b6','#94a3b8'];
+  // Gains carry a '+' so the gain/loss colour is never the only signal.
+  const signedCad = v => (v > 0 ? '+' : '') + CAD.format(v);
+  // Every chart colour comes from tokens.css through chart-theme.js (NFChart).
+  const ALLOC_SLOTS = NFChart.slots;
   const $ = id => document.getElementById(id);
-  function gainClass(v) { return v >= 0 ? 'positive' : 'negative'; }
+  function gainClass(v) { return !Number.isFinite(v) ? '' : v >= 0 ? 'nf-gain' : 'nf-loss'; }
 
   let D = null;
   let wired = false;
@@ -35,8 +38,8 @@ window.HubPortfolio = (() => {
     const gainAmt = D.total_value_cad - D.total_cost_base;
     const gainPct = D.total_cost_base > 0 ? gainAmt / D.total_cost_base : 0;
     const badge = $('gain-badge');
-    badge.textContent = CAD.format(gainAmt) + ' ' + pct(gainPct);
-    badge.className = 'card-value ' + gainClass(gainAmt);
+    badge.textContent = signedCad(gainAmt) + ' ' + pct(gainPct);
+    badge.className = 'nf-stat-value ' + gainClass(gainAmt);
   }
 
   function setPerfCard(id, horizonKey, field) {
@@ -45,8 +48,8 @@ window.HubPortfolio = (() => {
     const value = row == null ? null : row[field];
     if (Number.isFinite(value)) {
       el.textContent = pct(value);
-      el.className = 'card-value ' + gainClass(value);
-    } else { el.textContent = 'N/A'; }
+      el.className = 'nf-stat-value ' + gainClass(value);
+    } else { el.textContent = 'N/A'; el.className = 'nf-stat-value'; }
   }
 
   function renderCards() {
@@ -55,7 +58,8 @@ window.HubPortfolio = (() => {
     setPerfCard('card-ytd', 'YTD', 'Portfolio Return');
     const sharpeEl = $('card-sharpe');
     const sh = D.risk && D.risk['Sharpe'] != null ? D.risk['Sharpe'] : null;
-    if (sh != null) { sharpeEl.textContent = sh.toFixed(2); sharpeEl.className = 'card-value ' + gainClass(sh); }
+    // A ratio has no sign convention worth colouring; it stays ink.
+    sharpeEl.textContent = sh != null ? sh.toFixed(2) : 'N/A';
     $('card-cost-base').textContent = CAD.format(D.total_cost_base);
   }
 
@@ -77,27 +81,27 @@ window.HubPortfolio = (() => {
       const difference = row.Difference;
       const tr = document.createElement('tr');
       tr.innerHTML =
-        '<td>' + row.Horizon + '</td>' +
-        '<td>' + row['Return Basis'] + '</td>' +
-        '<td class="right ' + gainClass(row['Portfolio TWR']) + '">' + pctOrDash(row['Portfolio TWR']) + '</td>' +
-        '<td class="right ' + gainClass(row['Benchmark TWR']) + '">' + pctOrDash(row['Benchmark TWR']) + '</td>' +
-        '<td class="right ' + (Number.isFinite(difference) ? gainClass(difference) : '') + '">' + pctOrDash(difference) + '</td>';
+        '<th scope="row">' + esc(row.Horizon) + '</th>' +
+        '<td class="basis">' + esc(row['Return Basis']) + '</td>' +
+        '<td class="num ' + gainClass(row['Portfolio TWR']) + '">' + pctOrDash(row['Portfolio TWR']) + '</td>' +
+        '<td class="num ' + gainClass(row['Benchmark TWR']) + '">' + pctOrDash(row['Benchmark TWR']) + '</td>' +
+        '<td class="num ' + gainClass(difference) + '">' + pctOrDash(difference) + '</td>';
       performanceBody.appendChild(tr);
     }
   }
 
   const riskDefinitions = [
-    ['Annualized Volatility', 'Annualized Volatility', 'pct', 'Annualized standard deviation of daily portfolio returns.'],
-    ['Sharpe Ratio', 'Sharpe', 'ratio', 'Excess annual return per unit of total volatility.'],
+    ['Annualized volatility', 'Annualized Volatility', 'pct', 'Annualized standard deviation of daily portfolio returns.'],
+    ['Sharpe ratio', 'Sharpe', 'ratio', 'Excess annual return per unit of total volatility.'],
     ['Beta', 'Beta', 'ratio', 'Sensitivity to the blended benchmark; 1.00 moves in line with it.'],
     ['Correlation', 'Correlation', 'ratio', 'Direction and strength of co-movement with the benchmark.'],
-    ['Information Ratio', 'Information Ratio', 'ratio', 'Active return per unit of tracking error.'],
-    ['Treynor Ratio', 'Treynor', 'pct', 'Annual excess return per unit of benchmark beta.'],
-    ["Jensen's Alpha", "Jensen's Alpha", 'pct', 'Annual return above the CAPM-implied return.'],
-    ['Probability of Loss', 'Probability of Loss', 'pct', 'Parametric probability of a negative annual return.'],
-    ['95% VaR Return Threshold', 'VaR 95% (%)', 'pct', 'Estimated lower-tail annual return at 95% confidence.'],
+    ['Information ratio', 'Information Ratio', 'ratio', 'Active return per unit of tracking error.'],
+    ['Treynor ratio', 'Treynor', 'pct', 'Annual excess return per unit of benchmark beta.'],
+    ["Jensen's alpha", "Jensen's Alpha", 'pct', 'Annual return above the CAPM-implied return.'],
+    ['Probability of loss', 'Probability of Loss', 'pct', 'Parametric probability of a negative annual return.'],
+    ['95% VaR return threshold', 'VaR 95% (%)', 'pct', 'Estimated lower-tail annual return at 95% confidence.'],
     ['95% VaR (CAD)', 'VaR 95% ($)', 'cad', 'Current-value equivalent of the 95% return threshold.'],
-    ['99% VaR Return Threshold', 'VaR 99% (%)', 'pct', 'Estimated lower-tail annual return at 99% confidence.'],
+    ['99% VaR return threshold', 'VaR 99% (%)', 'pct', 'Estimated lower-tail annual return at 99% confidence.'],
     ['99% VaR (CAD)', 'VaR 99% ($)', 'cad', 'Current-value equivalent of the 99% return threshold.'],
   ];
   function formatRisk(value, format) {
@@ -111,20 +115,21 @@ window.HubPortfolio = (() => {
     riskGrid.innerHTML = '';
     for (const [label, key, format, help] of riskDefinitions) {
       const value = D.risk ? D.risk[key] : null;
+      // One <div> per term keeps each dt with its dd pair inside the <dl> grid.
       const stat = document.createElement('div');
       stat.className = 'stat';
-      stat.innerHTML = '<div class="stat-label">' + label + '</div>' +
-        '<div class="stat-value">' + formatRisk(value, format) + '</div>' +
-        '<div class="stat-help">' + help + '</div>';
+      stat.innerHTML = '<dt class="stat-label">' + label + '</dt>' +
+        '<dd class="stat-value">' + formatRisk(value, format) + '</dd>' +
+        '<dd class="stat-help">' + help + '</dd>';
       riskGrid.appendChild(stat);
     }
   }
 
   function setReturnValue(id, value) {
     const el = $(id);
-    if (!Number.isFinite(value)) { el.textContent = 'N/A'; el.className = 'card-value'; return; }
+    if (!Number.isFinite(value)) { el.textContent = 'N/A'; el.className = 'nf-stat-value'; return; }
     el.textContent = pct(value);
-    el.className = 'card-value ' + gainClass(value);
+    el.className = 'nf-stat-value ' + gainClass(value);
   }
 
   function timeWeightedReturn(start, end, field) {
@@ -156,25 +161,28 @@ window.HubPortfolio = (() => {
     let fi = 0, net = 0;
     const contributed = plotted.map(d => { while (fi < flows.length && flows[fi].date <= d.date) net += flows[fi++].flow_cad; return net; });
     if (valueChart) valueChart.destroy();
+    // Value is the net figure (accent, as on Report's net worth); contributions
+    // are the reference line, so they take the dashed prior colour.
+    const valueColor = NFChart.color('accent'), contribColor = NFChart.color('prior'), ring = NFChart.color('ink');
     valueChart = new Chart($('value-chart'), {
       type: 'line',
       data: { labels: plotted.map(d => d.date), datasets: [{
         label: 'Portfolio value', data: plotted.map(d => d.value_cad),
-        borderColor: '#00e676', backgroundColor: 'rgba(0,230,118,.07)',
+        borderColor: valueColor, backgroundColor: NFChart.color('accent', .12),
         borderWidth: 2, pointRadius: 0, pointHitRadius: 24,
         pointHoverRadius: 7, pointHoverBorderWidth: 2,
-        pointHoverBackgroundColor: '#00e676', pointHoverBorderColor: '#fff',
+        pointHoverBackgroundColor: valueColor, pointHoverBorderColor: ring,
         fill: true, tension: 0.3,
       }, {
         // Drawn transparent (not hidden) so the y-axis doesn't rescale when it appears on hover.
         label: 'Net contributions', data: contributed, borderColor: 'transparent', borderWidth: 1.5, borderDash: [6, 4],
         pointRadius: 0, pointHoverRadius: 7, pointHoverBorderWidth: 2,
-        pointHoverBackgroundColor: '#ffb74d', pointHoverBorderColor: '#fff',
+        pointHoverBackgroundColor: contribColor, pointHoverBorderColor: ring,
         fill: false, stepped: true,
       }]},
       // afterEvent, not options.onHover: Chart.js skips onHover for mouseout, so the line never hid.
       plugins: [{ id: 'contribHover', afterEvent: chart => {
-        const line = chart.data.datasets[1], color = chart.getActiveElements().length ? '#ffb74d' : 'transparent';
+        const line = chart.data.datasets[1], color = chart.getActiveElements().length ? contribColor : 'transparent';
         if (line.borderColor !== color) { line.borderColor = color; chart.update('none'); }
       } }],
       options: {
@@ -183,11 +191,11 @@ window.HubPortfolio = (() => {
         plugins: { legend: {display:false}, tooltip: { mode:'index', intersect:false, callbacks: {
           label: ctx => ctx.dataset.label + ': ' + CAD2.format(ctx.parsed.y),
           // Fixed swatches: the contributions line's own colour is transparent until hover.
-          labelColor: ctx => { const c = ctx.datasetIndex ? '#ffb74d' : '#00e676'; return { borderColor: c, backgroundColor: c }; },
+          labelColor: ctx => { const c = ctx.datasetIndex ? contribColor : valueColor; return { borderColor: c, backgroundColor: c }; },
         } } },
         scales: {
-          x: { ticks: { maxTicksLimit: 8, font:{size:11} }, grid: { color: '#2e3248' } },
-          y: { ticks: { callback: v => CAD.format(v), font:{size:11} }, grid: { color: '#2e3248' } },
+          x: { ticks: { maxTicksLimit: 8 }, grid: { color: NFChart.color('grid') } },
+          y: { ticks: { callback: v => CAD.format(v) }, grid: { color: NFChart.color('grid') } },
         }
       }
     });
@@ -224,18 +232,26 @@ window.HubPortfolio = (() => {
     returnWindowChart = new Chart($('return-window-chart'), {
       type: 'line',
       data: { labels: plotted.map(p => p.date), datasets: [
-        {label:'Portfolio cumulative return', data:plotted.map(p => Number.isFinite(p.portfolio) ? p.portfolio * 100 : null), borderColor:'#00e676', borderWidth:2, pointRadius:0, pointHitRadius:24, pointHoverRadius:5, tension:.2},
-        {label:'Benchmark cumulative return', data:plotted.map(p => Number.isFinite(p.benchmark) ? p.benchmark * 100 : null), borderColor:'#5c7cfa', borderWidth:2, pointRadius:0, pointHitRadius:24, pointHoverRadius:5, tension:.2},
+        {label:'Portfolio cumulative return', data:plotted.map(p => Number.isFinite(p.portfolio) ? p.portfolio * 100 : null), borderColor:NFChart.color('accent'), backgroundColor:NFChart.color('accent'), borderWidth:2, pointRadius:0, pointHitRadius:24, pointHoverRadius:5, tension:.2},
+        // The benchmark is the reference series: prior colour, dashed.
+        {label:'Benchmark cumulative return', data:plotted.map(p => Number.isFinite(p.benchmark) ? p.benchmark * 100 : null), borderColor:NFChart.color('prior'), backgroundColor:NFChart.color('prior'), borderDash:[6, 4], borderWidth:2, pointRadius:0, pointHitRadius:24, pointHoverRadius:5, tension:.2},
       ]},
       options: {
         responsive:true, maintainAspectRatio:false,
         interaction:{mode:'index',axis:'x',intersect:false},
-        plugins:{legend:{labels:{color:'#e2e6f3'}},tooltip:{mode:'index',intersect:false,callbacks:{label:ctx => ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(2) + '%'}}},
+        plugins:{legend:{align:'end'},tooltip:{mode:'index',intersect:false,callbacks:{label:ctx => ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(2) + '%'}}},
         scales:{
-          x:{ticks:{maxTicksLimit:8,font:{size:11}},grid:{color:'#2e3248'}},
-          y:{ticks:{callback:v => v.toFixed(0) + '%',font:{size:11}},grid:{color:'#2e3248'}}
+          x:{ticks:{maxTicksLimit:8},grid:{color:NFChart.color('grid')}},
+          y:{ticks:{callback:v => v.toFixed(0) + '%'},grid:{color:NFChart.color('grid')}}
         }
       }
+    });
+  }
+
+  // Show which quick range produced the current window (none after a typed date).
+  function markRange(range) {
+    document.querySelectorAll('#view-portfolio [data-range]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.range === range));
     });
   }
 
@@ -246,6 +262,7 @@ window.HubPortfolio = (() => {
     const startInput = $('window-start'), endInput = $('window-end');
     startInput.min = minDate; startInput.max = maxDate; startInput.value = minDate;
     endInput.min = minDate; endInput.max = maxDate; endInput.value = maxDate;
+    markRange('all');
     renderReturnWindow();
   }
 
@@ -260,22 +277,36 @@ window.HubPortfolio = (() => {
     });
     const total = classified.reduce((sum, item) => sum + Number(item.weight || 0), 0);
     if (total <= 0) return [];
-    // Total is computed across every classified bucket before truncating to the
-    // top 10 shown, so displayed shares aren't inflated by buckets left off the chart.
-    return classified
-      .map(item => ({...item, normalizedWeight: Number(item.weight || 0) / total}))
-      .slice(0, 10);
+    // Total is computed across every classified bucket before any are folded,
+    // so displayed shares aren't inflated by buckets left out of the slots.
+    const items = classified.map(item => ({...item, normalizedWeight: Number(item.weight || 0) / total}));
+    // Eight colour slots in fixed order; buckets past the eighth fold into one
+    // slice in the --chart-other colour instead of cycling the palette.
+    if (items.length <= ALLOC_SLOTS) return items;
+    const rest = items.slice(ALLOC_SLOTS - 1);
+    return [...items.slice(0, ALLOC_SLOTS - 1), {
+      bucket: rest.length + ' more buckets',
+      normalizedWeight: rest.reduce((sum, item) => sum + item.normalizedWeight, 0),
+      folded: true,
+    }];
   }
   function renderAlloc(key) {
     const items = normalizedAllocationItems(key);
-    if (allocChart) allocChart.destroy();
+    if (allocChart) { allocChart.destroy(); allocChart = null; }
+    $('alloc-empty').hidden = items.length > 0;
+    $('alloc-chart-wrap').hidden = !items.length;
+    if (!items.length) return;
+    const narrow = $('alloc-chart-wrap').clientWidth < 420;
     allocChart = new Chart($('alloc-chart'), {
       type: 'doughnut',
-      data: { labels: items.map(d => d.bucket), datasets: [{ data: items.map(d => +(d.normalizedWeight * 100).toFixed(4)), backgroundColor: PALETTE, borderWidth: 0 }] },
+      data: { labels: items.map(d => d.bucket), datasets: [{
+        data: items.map(d => +(d.normalizedWeight * 100).toFixed(4)),
+        backgroundColor: items.map((d, i) => d.folded ? NFChart.color('other') : NFChart.categorical(i)),
+      }] },
       options: {
         responsive: true, maintainAspectRatio: false,
         plugins: {
-          legend: { position:'right', labels:{ color:'#e2e6f3', boxWidth:12, padding:6, font:{size:11} } },
+          legend: { position: narrow ? 'bottom' : 'right', labels: { padding: 8 } },
           tooltip: { callbacks: { label: ctx => ctx.label + ': ' + ctx.parsed.toFixed(1) + '%' } }
         }
       }
@@ -286,16 +317,20 @@ window.HubPortfolio = (() => {
     // Chart.js 4 throws if a canvas is reused without destroy(); that aborted
     // renderAll() after a Refresh, before the holdings table was redrawn.
     if (accountChart) { accountChart.destroy(); accountChart = null; }
-    if (D.account_breakdown && D.account_breakdown.length) {
+    const hasAccounts = !!(D.account_breakdown && D.account_breakdown.length);
+    $('account-empty').hidden = hasAccounts;
+    $('account-chart-wrap').hidden = !hasAccounts;
+    if (hasAccounts) {
+      // Accounts are named on the axis, so one series colour is enough.
       accountChart = new Chart($('account-chart'), {
         type: 'bar',
-        data: { labels: D.account_breakdown.map(d => d.account_type), datasets: [{ data: D.account_breakdown.map(d => d.value_cad), backgroundColor: PALETTE, borderRadius: 6 }] },
+        data: { labels: D.account_breakdown.map(d => d.account_type), datasets: [{ data: D.account_breakdown.map(d => d.value_cad), backgroundColor: NFChart.categorical(0) }] },
         options: {
           responsive: true, maintainAspectRatio: false,
           plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: ctx => CAD.format(ctx.parsed.y) } } },
           scales: {
-            x: { ticks:{ font:{size:12} }, grid:{display:false} },
-            y: { ticks:{ callback: v => CAD.format(v), font:{size:11} }, grid:{ color:'#2e3248' } }
+            x: { grid:{display:false} },
+            y: { ticks:{ callback: v => CAD.format(v) }, grid:{ color: NFChart.color('grid') } }
           }
         }
       });
@@ -318,7 +353,7 @@ window.HubPortfolio = (() => {
       ? ((D.account_breakdown || []).find(a => a.account_type === selectedAccount) || {}).value_cad
       : D.total_value_cad;
     const weightBase = selectedAccountTotal || displayedValue;
-    $('holdings-summary').textContent = rows.length + (rows.length === 1 ? ' holding · ' : ' holdings · ') + CAD.format(displayedValue);
+    $('holdings-summary').textContent = rows.length + (rows.length === 1 ? ' holding, ' : ' holdings, ') + CAD.format(displayedValue);
     const size = pageSize === 'all' ? rows.length || 1 : Number(pageSize);
     const pages = Math.max(1, Math.ceil(rows.length / size));
     page = Math.min(page, pages - 1);
@@ -326,25 +361,28 @@ window.HubPortfolio = (() => {
     const pageRows = rows.slice(first, first + size);
     $('holdings-pager').hidden = pages <= 1;
     $('holdings-page-info').textContent =
-      `${first + 1}–${first + pageRows.length} of ${rows.length} · page ${page + 1} of ${pages}`;
+      `${first + 1}–${first + pageRows.length} of ${rows.length}, page ${page + 1} of ${pages}`;
     $('holdings-prev').disabled = page === 0;
     $('holdings-next').disabled = page >= pages - 1;
+    document.querySelectorAll('#holdings-table thead th[data-col]').forEach(th => {
+      th.setAttribute('aria-sort', th.dataset.col !== sortCol ? 'none' : sortAsc ? 'ascending' : 'descending');
+    });
     const tbody = $('holdings-body');
     tbody.innerHTML = '';
     for (const p of pageRows) {
       const gc = gainClass(p.accrued_gain_cad);
       const tr = document.createElement('tr');
       tr.innerHTML =
-        '<td><span class="ticker-badge">' + p.ticker + '</span>' +
-          (overrides.some(o => o.ticker === p.ticker) ? '<span class="manual-tag" title="Manual price from Manual prices">manual</span>' : '') + '</td>' +
-        '<td><span class="name-cell" title="' + p.name + '">' + p.name + '</span></td>' +
-        '<td class="right">' + p.units.toFixed(4) + '</td>' +
-        '<td class="right">' + CAD2.format(p.price_cad) + '</td>' +
-        '<td class="right">' + CAD.format(p.value_cad) + '</td>' +
-        '<td class="right">' + CAD.format(p.total_acb) + '</td>' +
-        '<td class="right ' + gc + '">' + CAD.format(p.accrued_gain_cad) + '</td>' +
-        '<td class="right ' + gc + '">' + pct(p.accrued_gain_pct) + '</td>' +
-        '<td class="right">' + (weightBase ? p.value_cad / weightBase * 100 : 0).toFixed(1) + '%</td>';
+        '<th scope="row"><span class="ticker-badge">' + esc(p.ticker) + '</span>' +
+          (overrides.some(o => o.ticker === p.ticker) ? '<span class="manual-tag nf-badge" title="Manual price from Manual prices">Manual</span>' : '') + '</th>' +
+        '<td><span class="name-cell" title="' + esc(p.name) + '">' + esc(p.name) + '</span></td>' +
+        '<td class="num">' + p.units.toFixed(4) + '</td>' +
+        '<td class="num">' + CAD2.format(p.price_cad) + '</td>' +
+        '<td class="num">' + CAD.format(p.value_cad) + '</td>' +
+        '<td class="num">' + CAD.format(p.total_acb) + '</td>' +
+        '<td class="num ' + gc + '">' + signedCad(p.accrued_gain_cad) + '</td>' +
+        '<td class="num ' + gc + '">' + pct(p.accrued_gain_pct) + '</td>' +
+        '<td class="num">' + (weightBase ? p.value_cad / weightBase * 100 : 0).toFixed(1) + '%</td>';
       tbody.appendChild(tr);
     }
   }
@@ -380,8 +418,9 @@ window.HubPortfolio = (() => {
 
   // ---- one-time event wiring ----
   function wire() {
-    $('window-start').addEventListener('change', renderReturnWindow);
-    $('window-end').addEventListener('change', renderReturnWindow);
+    // A typed date no longer matches any quick range, so none stays pressed.
+    $('window-start').addEventListener('change', () => { markRange(null); renderReturnWindow(); });
+    $('window-end').addEventListener('change', () => { markRange(null); renderReturnWindow(); });
     document.querySelectorAll('#view-portfolio [data-range]').forEach(button => button.addEventListener('click', () => {
       const range = button.dataset.range;
       const minDate = $('window-start').min, maxDate = $('window-start').max;
@@ -392,13 +431,15 @@ window.HubPortfolio = (() => {
       if (range === '5y') nextStart = shiftYears(maxDate, 5);
       $('window-start').value = nextStart < minDate ? minDate : nextStart;
       $('window-end').value = maxDate;
+      markRange(range);
       renderReturnWindow();
     }));
     $('exp-tabs').addEventListener('click', e => {
       const tab = e.target.closest('[data-key]');
       if (!tab) return;
-      document.querySelectorAll('#exp-tabs .tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('#exp-tabs .tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-pressed', 'false'); });
       tab.classList.add('active');
+      tab.setAttribute('aria-pressed', 'true');
       renderAlloc(tab.dataset.key);
     });
     $('account-filter').addEventListener('change', () => { page = 0; renderTable(); });
@@ -422,6 +463,7 @@ window.HubPortfolio = (() => {
     $('holdings-prev').addEventListener('click', () => { page -= 1; renderTable(); });
     $('holdings-next').addEventListener('click', () => { page += 1; renderTable(); });
     $('pf-refresh').addEventListener('click', startRefresh);
+    $('pf-retry').addEventListener('click', load);
     $('pf-overrides-toggle').addEventListener('click', () => {
       if (overrideDraft) closeOverrides(); else openOverrides();
     });
@@ -455,33 +497,35 @@ window.HubPortfolio = (() => {
     overrideDraft = overrides.map(o => ({...o, price: String(o.price)}));
     if (!overrideDraft.length) overrideDraft.push({ticker:'', price:'', note:'', updated:''});
     $('pf-overrides').hidden = false;
+    $('pf-overrides-toggle').setAttribute('aria-expanded', 'true');
     renderOverrides();
   }
 
   function closeOverrides(message) {
     overrideDraft = null;
     $('pf-overrides').hidden = !message;
-    $('pf-overrides').innerHTML = message ? '<div class="overrides-msg">' + esc(message) + '</div>' : '';
+    $('pf-overrides-toggle').setAttribute('aria-expanded', 'false');
+    $('pf-overrides').innerHTML = message ? '<p class="nf-note overrides-msg" role="status">' + esc(message) + '</p>' : '';
   }
 
   function renderOverrides(error) {
     $('pf-overrides').innerHTML =
-      '<div class="overrides-help">Holdings no provider can price use these CAD prices. Changes apply on the next Refresh.</div>' +
-      '<table class="overrides-table"><thead><tr><th>Ticker</th><th class="right">Price (CAD)</th><th>Note</th><th>Updated</th><th></th></tr></thead><tbody>' +
+      '<p class="nf-note overrides-help">Holdings no provider can price use these CAD prices. Changes apply on the next Refresh.</p>' +
+      '<div class="nf-table-wrap"><table class="nf-table overrides-table"><thead><tr><th scope="col">Ticker</th><th scope="col" class="num">Price (CAD)</th><th scope="col">Note</th><th scope="col">Updated</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead><tbody>' +
       overrideDraft.map((o, i) =>
         '<tr data-i="' + i + '">' +
-        '<td><input data-key="ticker" value="' + esc(o.ticker) + '" size="8" aria-label="Ticker"></td>' +
-        '<td class="right"><input data-key="price" value="' + esc(o.price) + '" inputmode="decimal" size="9" aria-label="Price in CAD"></td>' +
-        '<td><input data-key="note" value="' + esc(o.note) + '" size="22" aria-label="Note"></td>' +
+        '<td><input class="nf-input" data-key="ticker" value="' + esc(o.ticker) + '" size="8" aria-label="Ticker"></td>' +
+        '<td class="num"><input class="nf-input num" data-key="price" value="' + esc(o.price) + '" inputmode="decimal" size="9" aria-label="Price in CAD"></td>' +
+        '<td><input class="nf-input" data-key="note" value="' + esc(o.note) + '" size="22" aria-label="Note"></td>' +
         '<td class="muted">' + esc(o.updated || '—') + '</td>' +
-        '<td><button type="button" class="overrides-link" data-action="remove" title="Remove">×</button></td></tr>'
+        '<td><button type="button" class="nf-btn nf-btn--icon nf-btn--text overrides-link" data-action="remove" title="Remove" aria-label="Remove ' + esc(o.ticker || 'this row') + '"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></td></tr>'
       ).join('') +
-      '</tbody></table>' +
+      '</tbody></table></div>' +
       '<div class="overrides-actions">' +
-      '<button type="button" class="overrides-link" data-action="add">+ Add</button>' +
-      '<span class="overrides-error">' + esc(error || '') + '</span>' +
-      '<button type="button" class="overrides-link" data-action="cancel">Cancel</button>' +
-      '<button type="button" class="overrides-save" data-action="save">Save</button></div>';
+      '<button type="button" class="nf-btn nf-btn--sm overrides-link" data-action="add">Add a price</button>' +
+      '<span class="overrides-error" role="alert">' + esc(error || '') + '</span>' +
+      '<button type="button" class="nf-btn nf-btn--sm nf-btn--text overrides-link" data-action="cancel">Cancel</button>' +
+      '<button type="button" class="nf-btn nf-btn--sm nf-btn--primary overrides-save" data-action="save">Save</button></div>';
   }
 
   async function saveOverrides() {
@@ -504,20 +548,27 @@ window.HubPortfolio = (() => {
   }
 
   // ---- refresh action ----
+  // Disabled while the pipeline runs; aria-busy draws the shared nf-btn spinner.
+  function setRefreshing(on) {
+    const button = $('pf-refresh');
+    button.disabled = on;
+    if (on) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy');
+  }
+
   async function startRefresh() {
-    $('pf-refresh').disabled = true;
+    setRefreshing(true);
     $('pf-refresh-status').textContent = 'Starting…';
     try {
       const res = await fetch('/api/portfolio/refresh', {method:'POST'});
       const data = await res.json();
       if (!res.ok) {
         $('pf-refresh-status').textContent = data.error || 'Refresh failed to start.';
-        $('pf-refresh').disabled = false;
+        setRefreshing(false);
         return;
       }
     } catch (e) {
       $('pf-refresh-status').textContent = 'Refresh failed to start: ' + e.message;
-      $('pf-refresh').disabled = false;
+      setRefreshing(false);
       return;
     }
     pollStatus();
@@ -528,39 +579,58 @@ window.HubPortfolio = (() => {
     pollTimer = setTimeout(async () => {
       try {
         const status = await (await fetch('/api/portfolio/status')).json();
-        $('pf-refresh-log').style.display = status.log && status.log.length ? '' : 'none';
+        // The log lives in a disclosure: shown once there is a log, opened on failure.
+        const logPanel = $('pf-refresh-log-panel');
+        logPanel.hidden = !(status.log && status.log.length);
         $('pf-refresh-log').textContent = (status.log || []).join('\n');
         if (status.state === 'running') {
           $('pf-refresh-status').textContent = 'Running…';
           pollStatus();
         } else {
-          $('pf-refresh').disabled = false;
+          setRefreshing(false);
+          if (status.state === 'error' && !logPanel.hidden) logPanel.open = true;
           $('pf-refresh-status').textContent = status.state === 'error'
             ? 'Failed: ' + (status.error || 'see log below')
             : 'Refreshed.';
           if (status.state !== 'error') load();
         }
       } catch (e) {
-        $('pf-refresh').disabled = false;
+        setRefreshing(false);
         $('pf-refresh-status').textContent = 'Lost contact with the server: ' + e.message;
       }
     }, 1500);
   }
 
   // ---- entry point ----
+  // Exactly one of loading / error / empty / content is shown at a time.
+  function showState(which) {
+    $('pf-loading').hidden = which !== 'loading';
+    $('pf-load-error').hidden = which !== 'error';
+    $('pf-empty').hidden = which !== 'empty';
+    $('pf-content').hidden = which !== 'content';
+  }
+
   async function load() {
-    const res = await fetch('/api/portfolio/payload');
-    const data = await res.json();
     if (!wired) { wire(); wired = true; }
+    if (!D) showState('loading');
+    let data;
+    try {
+      const res = await fetch('/api/portfolio/payload');
+      data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'The server answered ' + res.status + '.');
+    } catch (e) {
+      $('pf-load-error-text').textContent = 'The cached portfolio could not be read (' + e.message +
+        '). Check that the hub is still running, then try again.';
+      showState('error');
+      return;
+    }
     await loadOverrides();
     if (!data.payload) {
-      $('pf-empty').style.display = '';
-      $('pf-content').style.display = 'none';
+      showState('empty');
       return;
     }
     D = data.payload;
-    $('pf-empty').style.display = 'none';
-    $('pf-content').style.display = '';
+    showState('content');
     renderAll();
     const staleness = data.stale_days;
     $('pf-refresh-status').textContent = data.generated_at
@@ -574,7 +644,7 @@ window.HubPortfolio = (() => {
       const status = await (await fetch('/api/portfolio/status')).json();
       if (status.state === 'running') {
         if (!wired) { wire(); wired = true; }
-        $('pf-refresh').disabled = true;
+        setRefreshing(true);
         pollStatus();
       }
     } catch (e) { /* server not reachable yet; load() below will surface it */ }
