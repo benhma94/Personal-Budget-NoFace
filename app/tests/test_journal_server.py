@@ -363,6 +363,14 @@ def test_root_serves_the_shell_html(running_server):
         assert b"<!doctype html>" in resp.read().lower()
 
 
+def test_font_asset_is_served_as_woff2(running_server):
+    base_url, _ = running_server
+    with urllib.request.urlopen(base_url + "/assets/plex-sans-400.woff2") as resp:
+        assert resp.status == 200
+        assert resp.headers["Content-Type"] == "font/woff2"
+        assert resp.read(4) == b"wOF2"
+
+
 def test_unlisted_asset_name_is_404(running_server):
     """Assets are served from an explicit allowlist, not an arbitrary
     filename lifted from the URL, so there's no path-traversal surface."""

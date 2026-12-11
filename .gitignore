@@ -54,8 +54,9 @@ env/
 *.swp
 *.swo
 
-# Claude Code per-project state
-.claude/
+# Claude Code per-project state (only shared skills are tracked)
+.claude/*
+!.claude/skills/
 
 # superpowers subagent-driven-development scratch workspace
 .superpowers/

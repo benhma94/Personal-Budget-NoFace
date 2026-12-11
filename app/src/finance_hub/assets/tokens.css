@@ -1,0 +1,104 @@
+/* NOFACE design tokens: the only file that names a colour or a font.
+   Roles and values are locked in design.md at the repository root. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./plex-sans-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./plex-sans-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./plex-sans-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./plex-mono-400.woff2") format("woff2");
+}
+:root {
+  color-scheme: dark;
+
+  /* Surfaces and ink */
+  --color-paper: oklch(16% 0.014 262);
+  --color-paper-2: oklch(20.5% 0.018 262);
+  --color-paper-3: oklch(24.5% 0.022 262);
+  --color-ink: oklch(95.5% 0.008 262);
+  --color-ink-2: oklch(84% 0.015 262);
+  --color-muted: oklch(70% 0.025 262);
+  --color-rule: oklch(30% 0.03 264);
+  --color-rule-2: oklch(38% 0.035 264);
+  --color-field-edge: oklch(52% 0.03 264); /* >= 3:1 against paper-2 and paper-3 (gate 40) */
+
+  /* Accent: primary action, current selection, focus. Nothing else. */
+  --color-accent: oklch(68% 0.16 268);
+  --color-accent-ink: oklch(16% 0.014 262);
+  --color-focus: oklch(76% 0.13 268);
+
+  /* Meaning: always paired with a sign or a word */
+  --color-gain: oklch(78% 0.14 165);
+  --color-loss: oklch(70% 0.16 22);
+  --color-warn: oklch(85% 0.13 85);
+  --color-error: var(--color-loss);
+  --color-success: var(--color-gain);
+
+  /* The N tile, nowhere else */
+  --color-brand: oklch(78% 0.14 165);
+  --color-brand-ink: oklch(99% 0 0);
+
+  /* Charts. Categorical slots are the dataviz reference dark steps, validated
+     on --color-paper-2 (#131720): all checks pass, worst adjacent CVD dE 10.1.
+     Eight slots, fixed order; a ninth series folds into --chart-other. */
+  --chart-1: #338ced; --chart-2: #e76624; --chart-3: #00a888; --chart-4: #d28e05;
+  --chart-5: #e24d8b; --chart-6: #0aac23; --chart-7: #9887ef; --chart-8: #eb6263;
+  --chart-other: oklch(55% 0.02 262);
+  --chart-grid: var(--color-rule);
+  --chart-prior: oklch(55% 0.02 262);
+  --chart-scrim: oklch(16% 0.014 262 / 0.6);
+
+  --shadow-pop: 0 12px 32px oklch(5% 0.01 262 / 0.45);
+  --color-overlay: oklch(5% 0.01 262 / 0.55);
+
+  /* Type: IBM Plex Sans, ratio 1.125 on a 14px body; nothing under 12px */
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-body);
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --font-outlier: var(--font-body);
+  --display-weight: 600;
+  --tracking-display: 0;
+  --text-xs: 12px; --text-sm: 12.5px; --text-md: 14px; --text-lg: 15.75px;
+  --text-xl: 17.7px; --text-2xl: 19.9px; --text-3xl: 22.4px; --text-4xl: 25.2px;
+  --text-display: var(--text-4xl); --text-section: var(--text-lg); --text-title: var(--text-md); --text-lead: var(--text-md);
+  --text-display-s: var(--text-2xl);
+
+  /* Space, layout, shape */
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px;
+  --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px;
+  --container: 1440px; --gutter: clamp(16px, 2vw, 32px); --gap-columns: 16px;
+  --control-h: 36px;
+  --radius-panel: 10px; --radius-control: 6px; --radius-pill: 999px; --rule-hair: 1px;
+  --radius-card: var(--radius-panel); --shadow-card: none;
+
+  /* Motion: brisk and still */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 90ms; --dur-short: 160ms; --dur-long: 280ms;
+
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+}
+
+/* Compact tier for small laptops */
+@media (max-width: 1440px), (max-height: 820px) {
+  :root { --control-h: 32px; --text-3xl: 19.9px; }
+}

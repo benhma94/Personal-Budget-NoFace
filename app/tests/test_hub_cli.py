@@ -128,14 +128,15 @@ def test_data_dir_prefers_noface_home_then_saved_choice(tmp_path):
 
 
 def test_settings_round_trip_and_tolerate_bad_files(tmp_path):
+    # legacy=None: the real 0.1.2 settings file may exist on this machine.
     path = tmp_path / "NoFace" / "settings.json"
-    assert launch.load_settings(path) == {}
+    assert launch.load_settings(path, None) == {}
     launch.save_settings({"data_dir": "Z:\data"}, path)
-    assert launch.load_settings(path) == {"data_dir": "Z:\data"}
+    assert launch.load_settings(path, None) == {"data_dir": "Z:\data"}
     path.write_text("not json", encoding="utf-8")
-    assert launch.load_settings(path) == {}
+    assert launch.load_settings(path, None) == {}
     path.write_text("[]", encoding="utf-8")
-    assert launch.load_settings(path) == {}
+    assert launch.load_settings(path, None) == {}
 
 
 def test_load_settings_falls_back_to_legacy_path(tmp_path):

@@ -14,15 +14,14 @@ window.HubBudget = (() => {
   const signed = v => (v>=0?'+':'')+money(v);
   const cents = v => BALANCE_CAD.format(v||0);
   const signedCents = v => (v>=0?'+':'')+cents(v);
-  const color = v => v>=0?'good':'bad';
-  const SPENDING_COLORS = ['#6c8cff','#42d6a4','#f6c85f','#ff7070','#a78bfa','#38bdf8','#fb923c','#94a3b8','#f472b6','#2dd4bf','#c084fc','#facc15','#60a5fa','#4ade80','#f87171','#a3e635','#e879f9','#22d3ee','#fbbf24','#818cf8'];
+  const color = v => v>=0?'nf-gain':'nf-loss';
   const TX_PAGE_SIZE = 100;
 
   let D = null, period = null, mode = 'monthly', yoyBasis = 'monthly', kind = 'expense';
   let charts = {}, viewData = null, comparisonData = null, activeKeys = [], comparisonKeys = [];
   let categorySort = 'actual', categorySortDirection = 'desc';
   let drill = {title:'Transactions',start:'',end:'',category:'',account:'',kind:'',q:'',offset:0,total:0,request:0};
-  let drillSearchTimer = null;
+  let drillSearchTimer = null, drillTrigger = null;
   // txEdit is the raw Journal row (from /api/journal/row) being edited in the
   // drawer; the drill rows themselves are normalized and can't serve as the
   // conflict-check `expected` values.
@@ -86,8 +85,8 @@ window.HubBudget = (() => {
   }
 
   function setCard(id,value,comparison,goodWhenPositive=true){
-    const el=$(id);el.textContent=money(value);el.className='value '+(goodWhenPositive?(value>=0?'good':'bad'):'');
-    const compare=$(id+'-cmp');compare.textContent=comparison.text;compare.className='compare '+(comparison.value==null?'':color(comparison.value));
+    const el=$(id);el.textContent=money(value);el.className='nf-stat-value value '+(goodWhenPositive?(value>=0?'nf-gain':'nf-loss'):'');
+    const compare=$(id+'-cmp');compare.textContent=comparison.text;compare.className='nf-stat-note compare '+(comparison.value==null?'':color(comparison.value));
   }
 
   function yoyComparison(current,prior,goodWhenPositive=true){
@@ -110,28 +109,31 @@ window.HubBudget = (() => {
     const yoy=mode==='yoy';
     setCard('income',viewData.income,yoy?yoyComparison(viewData.income,comparisonData?.income):{text:`${signed(viewData.income-viewData.income_budget)} vs ${money(viewData.income_budget)} budget`,value:viewData.income-viewData.income_budget});
     setCard('investment-income',viewData.investment_income,yoy?yoyComparison(viewData.investment_income,comparisonData?.investment_income):investmentContext(viewData.investment_income,viewData.income));
-    $('investment-income').className='value '+(viewData.investment_income>=0?'neutral':'bad');
+    $('investment-income').className='nf-stat-value value '+(viewData.investment_income>=0?'nf-gain':'nf-loss');
     const combinedIncome=viewData.income+viewData.investment_income;
     $('income-combined').textContent=money(combinedIncome);
-    $('income-combined').className=combinedIncome>=0?'good':'bad';
+    $('income-combined').className=combinedIncome>=0?'nf-gain':'nf-loss';
     setCard('spending',viewData.spending,yoy?yoyComparison(viewData.spending,comparisonData?.spending,false):{text:`${signed(viewData.spending_budget-viewData.spending)} remaining of ${money(viewData.spending_budget)}`,value:viewData.spending_budget-viewData.spending},false);
     setCard('surplus',viewData.surplus,yoy?yoyComparison(viewData.surplus,comparisonData?.surplus):{text:`${signed(viewData.surplus-viewData.surplus_budget)} vs plan`,value:viewData.surplus-viewData.surplus_budget});
     $('saving-rate').textContent=viewData.savings_rate==null?'—':(viewData.savings_rate*100).toFixed(1)+'%';
-    $('saving-rate').className='value '+(viewData.savings_rate!=null&&viewData.savings_rate>=0?'good':'bad');
-    if(yoy&&comparisonData&&viewData.savings_rate!=null&&comparisonData.savings_rate!=null){const delta=viewData.savings_rate-comparisonData.savings_rate;$('saving-cmp').textContent=`${delta>=0?'+':''}${(delta*100).toFixed(1)} pts vs prior year`;$('saving-cmp').className='compare '+color(delta)}
-    else {$('saving-cmp').textContent=yoy?'Prior-year comparison unavailable':`${money(viewData.savings)} tagged savings`;$('saving-cmp').className='compare'}
+    $('saving-rate').className='nf-stat-value value '+(viewData.savings_rate!=null&&viewData.savings_rate>=0?'nf-gain':'nf-loss');
+    if(yoy&&comparisonData&&viewData.savings_rate!=null&&comparisonData.savings_rate!=null){const delta=viewData.savings_rate-comparisonData.savings_rate;$('saving-cmp').textContent=`${delta>=0?'+':''}${(delta*100).toFixed(1)} pts vs prior year`;$('saving-cmp').className='nf-stat-note compare '+color(delta)}
+    else {$('saving-cmp').textContent=yoy?'Prior-year comparison unavailable':`${money(viewData.savings)} tagged savings`;$('saving-cmp').className='nf-stat-note compare'}
     $('networth').textContent=money(B.net_worth);
     const priorDec=`${+end.slice(0,4)-1}-12`,ytd=mode==='ytd';
     const previous=yoy?comparisonKeys[comparisonKeys.length-1]:ytd?(D.balances[priorDec]?priorDec:null):D.periods[D.periods.indexOf(end)-1],delta=previous?B.net_worth-D.balances[previous].net_worth:null;
     $('networth-cmp').textContent=delta==null?(yoy?'Prior-year comparison unavailable':ytd?`No balance for Dec ${priorDec.slice(0,4)}`:label):`${signed(delta)} from ${yoy?'prior year':ytd?`Dec ${priorDec.slice(0,4)}`:'prior month'}`;
-    $('networth-cmp').className='compare '+(delta==null?'':color(delta));
+    $('networth-cmp').className='nf-stat-note compare '+(delta==null?'':color(delta));
     renderTrend();renderSpending();renderCategories();renderBalance();
   }
 
   function chart(id,config){if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),config)}
-  const common={responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:10,usePointStyle:true}}},scales:{x:{grid:{display:false}},y:{grid:{color:'rgba(41,51,72,.65)'},ticks:{callback:v=>money(v)}}}};
+  // Gridlines, fonts and legend boxes come from Chart.defaults (chart-theme.js);
+  // options are built per render so NFChart has resolved the tokens.
+  const commonOptions=()=>({responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{usePointStyle:false}}},scales:{x:{grid:{display:false}},y:{ticks:{callback:v=>money(v)}}}});
 
   function renderTrend(){
+    const common=commonOptions(),gain=NFChart.color('gain'),loss=NFChart.color('loss'),priorColor=NFChart.color('prior'),accent=NFChart.color('accent');
     const end=activeKeys[activeKeys.length-1];
     if(mode==='yoy'){
       const year=end.slice(0,4),prior=String(+year-1),month=+end.slice(5);
@@ -140,51 +142,50 @@ window.HubBudget = (() => {
       const source=yoyBasis==='ytd'?D.ytd:D.monthly,value=(key,field)=>source[key]?.[field]??null,basisLabel=yoyBasis==='ytd'?'YTD ':'';
       $('trend-title').textContent=yoyBasis==='ytd'?'Cumulative cash flow year over year':'Monthly cash flow year over year';$('trend-note').textContent=`${year} compared with ${prior} · ${yoyBasis==='ytd'?'Year to date':'Monthly'}`;
       chart('trend-chart',{type:'line',data:{labels:currentKeys.map(key=>MONTHS[+key.slice(5)-1].slice(0,3)),datasets:[
-        {label:`${basisLabel}Income ${year}`,data:currentKeys.map(key=>value(key,'income')),borderColor:'#42d6a4',backgroundColor:'#42d6a4',tension:.3,pointRadius:3,pointHitRadius:24},
-        {label:`${basisLabel}Income ${prior}`,data:priorKeys.map(key=>value(key,'income')),borderColor:'#238767',backgroundColor:'#238767',borderDash:[5,4],tension:.3,pointRadius:2,pointHitRadius:24},
-        {label:`${basisLabel}Spending ${year}`,data:currentKeys.map(key=>value(key,'spending')),borderColor:'#ff7070',backgroundColor:'#ff7070',tension:.3,pointRadius:3,pointHitRadius:24},
-        {label:`${basisLabel}Spending ${prior}`,data:priorKeys.map(key=>value(key,'spending')),borderColor:'#a84848',backgroundColor:'#a84848',borderDash:[5,4],tension:.3,pointRadius:2,pointHitRadius:24}
+        {label:`${basisLabel}Income ${year}`,data:currentKeys.map(key=>value(key,'income')),borderColor:gain,backgroundColor:gain,tension:.3,pointRadius:3,pointHitRadius:24},
+        {label:`${basisLabel}Income ${prior}`,data:priorKeys.map(key=>value(key,'income')),borderColor:priorColor,backgroundColor:priorColor,borderDash:[5,4],tension:.3,pointRadius:2,pointHitRadius:24},
+        {label:`${basisLabel}Spending ${year}`,data:currentKeys.map(key=>value(key,'spending')),borderColor:loss,backgroundColor:loss,tension:.3,pointRadius:3,pointHitRadius:24},
+        {label:`${basisLabel}Spending ${prior}`,data:priorKeys.map(key=>value(key,'spending')),borderColor:priorColor,backgroundColor:priorColor,borderDash:[2,3],tension:.3,pointRadius:2,pointHitRadius:24}
       ]},options:{...common,interaction:{mode:'index',axis:'x',intersect:false},plugins:{...common.plugins,tooltip:{mode:'index',intersect:false}}}});return;
     }
     $('trend-title').textContent='Monthly cash flow';$('trend-note').textContent='Actual operating income and spending';
     const keys=mode==='custom'?activeKeys:D.periods.filter(key=>key.slice(0,4)===end.slice(0,4)&&key<=end);
     const labels=keys.map(key=>MONTHS[+key.slice(5)-1].slice(0,3)+(keys.length>12?' '+key.slice(2,4):''));
     chart('trend-chart',{type:'line',data:{labels,datasets:[
-      {label:'Income',data:keys.map(key=>D.monthly[key].income),borderColor:'#42d6a4',backgroundColor:'#42d6a4',tension:.3,pointRadius:3,pointHitRadius:24,pointHoverRadius:6},
-      {label:'Spending',data:keys.map(key=>D.monthly[key].spending),borderColor:'#ff7070',backgroundColor:'#ff7070',tension:.3,pointRadius:3,pointHitRadius:24,pointHoverRadius:6},
-      {type:'bar',label:'Surplus',data:keys.map(key=>D.monthly[key].surplus),borderColor:'#6c8cff',backgroundColor:'rgba(108,140,255,.45)',borderWidth:1,borderRadius:4}
+      {label:'Income',data:keys.map(key=>D.monthly[key].income),borderColor:gain,backgroundColor:gain,tension:.3,pointRadius:3,pointHitRadius:24,pointHoverRadius:6},
+      {label:'Spending',data:keys.map(key=>D.monthly[key].spending),borderColor:loss,backgroundColor:loss,tension:.3,pointRadius:3,pointHitRadius:24,pointHoverRadius:6},
+      {type:'bar',label:'Surplus',data:keys.map(key=>D.monthly[key].surplus),borderColor:accent,backgroundColor:NFChart.color('accent',.45),borderWidth:1,borderRadius:4}
     ]},options:{...common,interaction:{mode:'index',axis:'x',intersect:false},plugins:{...common.plugins,tooltip:{mode:'index',intersect:false}}}});
   }
 
   function renderSpending(){
-    const rows=viewData.categories.filter(row=>row.kind==='expense'&&row.actual>0).sort((a,b)=>b.actual-a.actual);
-    const total=rows.reduce((sum,row)=>sum+row.actual,0),colors=rows.map(row=>spendingColor(row.category));
+    // Colours follow rank by amount (ties by name): the eight largest categories
+    // take chart slots 1-8 in order and every smaller one shares the neutral
+    // "other" slot, so a colour is never reused for a different category.
+    const rows=viewData.categories.filter(row=>row.kind==='expense'&&row.actual>0).sort((a,b)=>b.actual-a.actual||a.category.localeCompare(b.category));
+    const total=rows.reduce((sum,row)=>sum+row.actual,0),colors=rows.map((_row,index)=>NFChart.categorical(index));
     // A doughnut can't draw negative slices, so categories whose refunds exceed
     // their charges are left out of the chart and listed separately; the header
     // nets them back so it ties to the Spending card.
     const creditRows=viewData.categories.filter(row=>row.kind==='expense'&&row.actual<0).sort((a,b)=>a.actual-b.actual);
     const credits=creditRows.reduce((sum,row)=>sum+row.actual,0);
     $('spend-total').textContent=credits<0?`${money(total)} gross · ${money(credits)} net credits = ${money(total+credits)}`:money(total);
-    const legendItem=(row,swatch)=>`<button type="button" class="legend-item" data-drill-category="${escapeHtml(row.category)}"><span class="legend-swatch" style="${swatch}"></span><span>${escapeHtml(row.category)}</span><span class="legend-value">${money(row.actual)}</span></button>`;
-    $('spending-legend').innerHTML=(rows.map((row,index)=>legendItem(row,`background:${colors[index]}`)).join('')||'<div class="empty">No positive spending</div>')
-      +creditRows.map(row=>legendItem(row,'background:transparent;border:1px solid var(--muted)')).join('');
-    chart('spending-chart',{type:'doughnut',data:{labels:rows.map(row=>row.category),datasets:[{data:rows.map(row=>row.actual),backgroundColor:colors,borderWidth:0}]},options:{responsive:true,maintainAspectRatio:false,cutout:'62%',onClick:(_event,elements)=>{if(elements.length)openCategoryDrill(rows[elements[0].index].category,activeKeys)},plugins:{legend:{display:false},tooltip:{callbacks:{label:context=>{const share=total?context.parsed/total*100:0;return `${context.label}: ${money(context.parsed)} (${share.toFixed(1)}%)`}}}}}});
-  }
-
-  function spendingColor(category){
-    let hash=0;
-    for(const character of category)hash=(hash*31+character.charCodeAt(0))>>>0;
-    return SPENDING_COLORS[hash%SPENDING_COLORS.length];
+    const legendItem=(row,index,share)=>`<button type="button" class="legend-item" data-drill-category="${escapeHtml(row.category)}"><span class="legend-swatch${index<0?' credit':''}" data-swatch="${index}"></span><span>${escapeHtml(row.category)}</span><span class="legend-value">${money(row.actual)}</span><span class="legend-share">${share}</span></button>`;
+    $('spending-legend').innerHTML=(rows.map((row,index)=>legendItem(row,index,total?`${(row.actual/total*100).toFixed(0)}%`:'')).join('')||'<div class="empty">No positive spending this period. Post expenses in Journal to see them here.</div>')
+      +creditRows.map(row=>legendItem(row,-1,'')).join('');
+    $('spending-legend').querySelectorAll('[data-swatch]').forEach(el=>{const index=+el.dataset.swatch;if(index>=0)el.style.setProperty('--swatch',colors[index])});
+    chart('spending-chart',{type:'doughnut',data:{labels:rows.map(row=>row.category),datasets:[{data:rows.map(row=>row.actual),backgroundColor:colors}]},options:{responsive:true,maintainAspectRatio:false,cutout:'62%',onClick:(_event,elements)=>{if(elements.length)openCategoryDrill(rows[elements[0].index].category,activeKeys)},plugins:{legend:{display:false},tooltip:{callbacks:{label:context=>{const share=total?context.parsed/total*100:0;return `${context.label}: ${money(context.parsed)} (${share.toFixed(1)}%)`}}}}}});
   }
 
   function categoryLegendLabels(chartInstance){
     return Chart.defaults.plugins.legend.labels.generateLabels(chartInstance).map(item=>item.datasetIndex===0
-      ?{...item,fillStyle:'#6c8cff',strokeStyle:'#6c8cff'}
+      ?{...item,fillStyle:NFChart.color('accent'),strokeStyle:NFChart.color('accent')}
       :item);
   }
 
   function renderCategories(){
     if(!viewData)return;
+    const common=commonOptions();
     const matchesKind=row=>kind==='income'?(row.kind==='income'||row.kind==='investment'):row.kind===kind;
     const rows=viewData.categories.filter(row=>matchesKind(row)&&Math.abs(row.actual)+Math.abs(row.budget||0)>0);
     const yoy=mode==='yoy',priorYear=String(+period.slice(0,4)-1),currentYear=period.slice(0,4),yoySuffix=yoyBasis==='ytd'?' YTD':'';
@@ -202,7 +203,7 @@ window.HubBudget = (() => {
     });
     $('category-title').textContent=yoy?(yoyBasis==='ytd'?'Category YTD year over year':'Category monthly year over year'):(kind==='income'?'Income sources: budget vs actual':'Budget vs actual');
     $('category-note').textContent=yoy?'Positive change is favourable':(kind==='income'?'Investment gain / loss is unbudgeted':'Positive variance is favourable');
-    $('detail-current').textContent=yoy?currentYear+yoySuffix:'Actual';$('detail-compare').textContent=yoy?priorYear+yoySuffix:'Budget';$('detail-delta').textContent=yoy?'Change':'Variance';
+    $('detail-current').textContent=yoy?currentYear+yoySuffix:'Actual';$('detail-compare').textContent=yoy?priorYear+yoySuffix:'Budget';$('detail-delta').textContent=yoy?'Change':'Variance';$('detail-of').textContent=yoy?`Of ${priorYear}${yoySuffix}`:'Of budget';
     document.querySelectorAll('#view-budget [data-detail-sort]').forEach(button=>button.closest('th').setAttribute('aria-sort',button.dataset.detailSort===categorySort?(categorySortDirection==='asc'?'ascending':'descending'):'none'));
     chart('category-chart',{
       type:'bar',
@@ -211,9 +212,9 @@ window.HubBudget = (() => {
         datasets:[
           {label:yoy?currentYear+yoySuffix:'Actual',data:sortedRows.map(item=>item.row.actual),backgroundColor:context=>{
             const item=sortedRows[context.dataIndex];
-            return item?.row.kind==='investment'?(item.row.actual>=0?'#f6c85f':'#ff7070'):'#6c8cff';
+            return item?.row.kind==='investment'?NFChart.color(item.row.actual>=0?'gain':'loss'):NFChart.color('accent');
           },borderRadius:4},
-          {label:yoy?priorYear+yoySuffix:'Budget',data:sortedRows.map(item=>yoy?(priorByName[item.row.category]?.actual??null):item.compare),backgroundColor:'#35425b',borderRadius:4}
+          {label:yoy?priorYear+yoySuffix:'Budget',data:sortedRows.map(item=>yoy?(priorByName[item.row.category]?.actual??null):item.compare),backgroundColor:NFChart.color('prior'),borderRadius:4}
         ]
       },
       options:{
@@ -226,7 +227,7 @@ window.HubBudget = (() => {
         },
         plugins:{...common.plugins,legend:{...common.plugins.legend,labels:{...common.plugins.legend.labels,generateLabels:categoryLegendLabels}}},
         scales:{
-          x:{grid:{color:'rgba(41,51,72,.65)'},ticks:{callback:value=>money(value)}},
+          x:{ticks:{callback:value=>money(value)}},
           y:{grid:{display:false}}
         }
       }
@@ -236,22 +237,24 @@ window.HubBudget = (() => {
       const label=investment?'Investment gain / loss':row.category;
       const info=investment?'<span class="info-badge" title="Month-end portfolio reconciliation result. Excluded from operating income, surplus, and savings rate." aria-label="Investment gain or loss methodology">i</span>':'';
       const progressClass=hasComparison?(delta>0?'positive':delta<0?'negative':''):'';
-      const progress=investment?'':`<div class="progress"><span class="${progressClass}" style="width:${Math.min(100,Math.max(0,ratio*100))}%"></span></div>`;
-      const actualClass=investment?(row.actual>=0?'neutral':'bad'):'';
+      const progress=investment?'':`<div class="progress"><span class="${progressClass}" data-ratio="${Math.min(100,Math.max(0,ratio*100))}"></span></div>`;
+      const actualClass=investment?(row.actual>=0?'nf-gain':'nf-loss'):'';
       const current=`<button type="button" class="drill-link" data-drill-category="${escapeHtml(row.category)}" data-drill-period="current">${money(row.actual)}</button>`;
       const compared=yoy&&hasComparison?`<button type="button" class="drill-link" data-drill-category="${escapeHtml(row.category)}" data-drill-period="comparison">${money(compare)}</button>`:(hasComparison?money(compare):'—');
-      return `<tr class="${investment?'investment-row':''}"><td><button type="button" class="drill-link" data-drill-category="${escapeHtml(row.category)}" data-drill-period="current">${escapeHtml(label)}</button>${info}${progress}</td><td class="right ${actualClass}">${current}</td><td class="right">${compared}</td><td class="right ${hasComparison?color(delta):''}">${hasComparison?signed(delta):'—'}</td></tr>`;
-    }).join('')||'<tr><td colspan="4" class="empty">No activity for this view</td></tr>';
+      return `<tr class="${investment?'investment-row':''}"><th scope="row"><button type="button" class="drill-link" data-drill-category="${escapeHtml(row.category)}" data-drill-period="current">${escapeHtml(label)}</button>${info}</th><td class="right num ${actualClass}">${current}</td><td class="right num">${compared}</td><td class="right num ${hasComparison?color(delta):''}">${hasComparison?signed(delta):'—'}</td><td class="of-budget">${progress}</td></tr>`;
+    }).join('')||'<tr><td colspan="5" class="empty">No activity for this view. Pick another month or view, or post transactions in Journal.</td></tr>';
+    $('category-body').querySelectorAll('[data-ratio]').forEach(el=>el.style.setProperty('--ratio',el.dataset.ratio));
   }
 
   function renderBalance(){
+    const common=commonOptions();
     const end=activeKeys[activeKeys.length-1],B=D.balances[end];
     $('balance-date').textContent='As at '+MONTHS[+end.slice(5)-1]+' '+end.slice(0,4);
     $('asset-total').textContent=BALANCE_CAD.format(B.total_assets||0);$('liability-total').textContent=BALANCE_CAD.format(B.total_liabilities||0);
     const rows=items=>items.filter(item=>Math.abs(item.balance)>.005).sort((a,b)=>b.balance-a.balance).map(item=>`<div class="account-row"><button type="button" class="drill-link" data-drill-account="${escapeHtml(item.account)}">${escapeHtml(item.account)}</button><strong>${BALANCE_CAD.format(item.balance||0)}</strong></div>`).join('')||'<div class="empty">No balances</div>';
     $('assets').innerHTML=rows(B.assets);$('liabilities').innerHTML=rows(B.liabilities);
     const keys=D.periods.filter(key=>key<=end),step=Math.max(1,Math.floor(keys.length/60)),shown=keys.filter((_,index)=>index%step===0||index===keys.length-1);
-    chart('networth-chart',{type:'line',data:{labels:shown,datasets:[{label:'Net worth',data:shown.map(key=>D.balances[key].net_worth),borderColor:'#42d6a4',backgroundColor:'rgba(66,214,164,.10)',fill:true,tension:.25,pointRadius:0,pointHitRadius:24,pointHoverRadius:5}]},options:{...common,interaction:{mode:'index',axis:'x',intersect:false},plugins:{...common.plugins,legend:{display:false},tooltip:{mode:'index',intersect:false}}}});
+    chart('networth-chart',{type:'line',data:{labels:shown,datasets:[{label:'Net worth',data:shown.map(key=>D.balances[key].net_worth),borderColor:NFChart.color('accent'),backgroundColor:NFChart.color('accent',.12),fill:true,tension:.25,pointRadius:0,pointHitRadius:24,pointHoverRadius:5}]},options:{...common,interaction:{mode:'index',axis:'x',intersect:false},plugins:{...common.plugins,legend:{display:false},tooltip:{mode:'index',intersect:false}}}});
   }
 
   function escapeHtml(value){return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]))}
@@ -282,7 +285,10 @@ window.HubBudget = (() => {
     $('tx-start').value=drill.start;$('tx-end').value=drill.end;$('tx-search').value='';
     $('tx-category').value=category||(kind?`__${kind}`:'');
     $('tx-account').value=account;
-    $('tx-backdrop').hidden=false;
+    if(!drillIsOpen())drillTrigger=document.activeElement;
+    // Unhide first so the slide-in transition has a starting frame.
+    $('tx-drawer').hidden=false;void $('tx-drawer').offsetWidth;
+    $('tx-backdrop').classList.add('open');$('tx-drawer').classList.add('open');
     document.body.style.overflow='hidden';
     $('tx-close').focus();
     loadDrill();
@@ -290,9 +296,15 @@ window.HubBudget = (() => {
 
   function closeDrill(){
     txEdit=null;
-    $('tx-backdrop').hidden=true;
+    $('tx-backdrop').classList.remove('open');$('tx-drawer').classList.remove('open');
     document.body.style.overflow='';
+    setTimeout(()=>{if(!drillIsOpen())$('tx-drawer').hidden=true},250);
+    // Hand focus back to whatever opened the sheet, if it is still on the page.
+    if(drillTrigger&&document.contains(drillTrigger))drillTrigger.focus();
+    drillTrigger=null;
   }
+
+  function drillIsOpen(){return $('tx-drawer').classList.contains('open')}
 
   async function loadDrill(){
     const sequence=++drill.request;
@@ -327,17 +339,17 @@ window.HubBudget = (() => {
 
   function drillRowHtml(row){
     if(!txEdit||txEdit.row_number!==row.row_number){
-      return `<tr><td>${row.row_number}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.debit)}</td><td>${escapeHtml(row.credit)}</td><td class="right">${cents(row.amount)}</td><td class="right">${signedCents(row.impact_cad)}</td><td class="tx-note" title="${escapeHtml(row.note)}">${escapeHtml(row.note)||'—'}</td><td><button type="button" class="tx-action" data-tx-edit="${row.row_number}">Edit</button></td></tr>`;
+      return `<tr><td>${row.row_number}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.debit)}</td><td>${escapeHtml(row.credit)}</td><td class="right num">${cents(row.amount)}</td><td class="right num">${signedCents(row.impact_cad)}</td><td class="tx-note" title="${escapeHtml(row.note)}">${escapeHtml(row.note)||'—'}</td><td><button type="button" class="nf-btn nf-btn--sm tx-action" data-tx-edit="${row.row_number}">Edit</button></td></tr>`;
     }
     const hint=txEdit.is_formula?'<tr><td colspan="8" class="tx-hint">This line sums multiple imported transactions — saving replaces it with a single fixed amount.</td></tr>':'';
     return `<tr class="tx-edit"><td>${row.row_number}</td>
       <td><input type="date" class="tx-edit-date" value="${escapeHtml(txEdit.posting_date||'')}"></td>
       <td>${accountInput('tx-edit-debit',txEdit.debit)}</td>
       <td>${accountInput('tx-edit-credit',txEdit.credit)}<datalist id="tx-account-list">${txAccounts.map(name=>`<option value="${escapeHtml(name)}">`).join('')}</datalist></td>
-      <td class="right"><input type="number" step="0.01" class="tx-edit-amount" value="${txEdit.amount??''}"></td>
+      <td class="right num"><input type="number" step="0.01" class="tx-edit-amount" value="${txEdit.amount??''}"></td>
       <td></td>
       <td class="tx-note"><input type="text" class="tx-edit-note" value="${escapeHtml(txEdit.note||'')}"></td>
-      <td><div class="tx-edit-actions"><button type="button" class="tx-action primary" data-tx-save>Save</button><button type="button" class="tx-action" data-tx-cancel>Cancel</button><button type="button" class="tx-action danger" data-tx-delete>Delete</button></div></td>
+      <td><div class="tx-edit-actions"><button type="button" class="nf-btn nf-btn--sm nf-btn--primary tx-action" data-tx-save>Save</button><button type="button" class="nf-btn nf-btn--sm tx-action" data-tx-cancel>Cancel</button><button type="button" class="nf-btn nf-btn--sm nf-btn--danger tx-action" data-tx-delete>Delete</button></div></td>
     </tr>${hint}`;
   }
 
@@ -452,7 +464,7 @@ window.HubBudget = (() => {
       document.querySelectorAll('#view-budget [data-mode]').forEach(x=>x.classList.toggle('active',x===button));
       $('custom-controls').classList.toggle('visible',mode==='custom');
       $('yoy-controls').classList.toggle('visible',mode==='yoy');
-      $('period-control').style.display=mode==='custom'?'none':'';
+      $('period-control').hidden=mode==='custom';
       render();
     }));
     document.querySelectorAll('#view-budget [data-yoy-basis]').forEach(button=>button.addEventListener('click',()=>{
@@ -490,7 +502,7 @@ window.HubBudget = (() => {
     $('tx-close').addEventListener('click',closeDrill);
     $('tx-backdrop').addEventListener('click',event=>{if(event.target===$('tx-backdrop'))closeDrill()});
     document.addEventListener('keydown',event=>{
-      if(event.key!=='Escape'||$('tx-backdrop').hidden)return;
+      if(event.key!=='Escape'||!drillIsOpen())return;
       if(txEdit){if(!txSaving)cancelEdit()}else closeDrill();
     });
     $('tx-body').addEventListener('click',event=>{
@@ -541,7 +553,7 @@ window.HubBudget = (() => {
     populateDrillFilters();
     if(!wired){wire();wired=true}
     $('asof').textContent=`Journal through ${D.latest_transaction_date} · ${D.workbook}`;
-    $('footer').textContent=`Generated ${new Date(D.generated_at).toLocaleString()} · Values use formulas last cached by Excel`;
+    $('footer').textContent=`Generated ${new Date(D.generated_at).toLocaleString()}. Values use the formulas Excel last cached.`;
     render();
   }
 

@@ -22,9 +22,9 @@ window.HubBudgetPlan = (() => {
     const element = $('toast');
     element.textContent = message;
     element.className = 'toast ' + (ok ? 'ok' : 'error');
-    element.style.display = 'block';
+    element.hidden = false;
     clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => { element.style.display = 'none'; }, ok ? 3500 : 6000);
+    toast._timer = setTimeout(() => { element.hidden = true; }, ok ? 3500 : 6000);
   }
 
   function hasOwn(object, key) {
@@ -86,12 +86,12 @@ window.HubBudgetPlan = (() => {
     $('bp-total-income').textContent = MONEY_TOTAL.format(income);
     $('bp-total-expenses').textContent = MONEY_TOTAL.format(-expenses);
     $('bp-net').textContent = MONEY_TOTAL.format(net);
-    $('bp-net').className = 'bp-stat-value ' + (net >= 0 ? 'good' : 'bad');
+    $('bp-net').className = 'nf-stat-value ' + (net >= 0 ? 'good nf-gain' : 'bad nf-loss');
   }
 
   function resetSummary() {
     for (const id of ['bp-total-income', 'bp-total-expenses', 'bp-net']) $(id).textContent = '—';
-    $('bp-net').className = 'bp-stat-value';
+    $('bp-net').className = 'nf-stat-value';
   }
 
   function updateRowTotal(input) {
@@ -193,7 +193,7 @@ window.HubBudgetPlan = (() => {
       return `<td class="bp-cell"><input type="text" inputmode="decimal" autocomplete="off" class="${classes.join(' ')}" data-category="${escapeHtml(category)}" data-month="${month}" value="${escapeHtml(value)}" title="${escapeHtml(state.isInvalid ? 'Enter a valid number.' : referenceTitle(category, month))}" aria-invalid="${state.isInvalid ? 'true' : 'false'}"></td>`;
     }).join('');
     const total = `<td class="bp-total">${MONEY_INPUT.format(categoryTotal(category))}</td>`;
-    return `<tr><td class="bp-category">${escapeHtml(category)}</td>${cells}${total}</tr>`;
+    return `<tr><th scope="row" class="bp-category">${escapeHtml(category)}</th>${cells}${total}</tr>`;
   }
 
   function sectionHtml(title, categories) {
@@ -212,16 +212,16 @@ window.HubBudgetPlan = (() => {
       `<td class="bp-month-total">${MONEY_INPUT.format(monthTotal(categories, month))}</td>`
     ).join('');
     const annual = categories.reduce((sum, category) => sum + categoryTotal(category), 0);
-    return `<tr class="bp-totals-row" data-role="${role}"><td class="bp-category">${escapeHtml(label)}</td>${cells}<td class="bp-total">${MONEY_INPUT.format(annual)}</td></tr>`;
+    return `<tr class="bp-totals-row" data-role="${role}"><th scope="row" class="bp-category">${escapeHtml(label)}</th>${cells}<td class="bp-total">${MONEY_INPUT.format(annual)}</td></tr>`;
   }
 
   function netRowHtml() {
     const cells = plan.months.map(month => {
       const net = monthTotal(plan.income_categories, month) + monthTotal(plan.expense_categories, month);
-      return `<td class="bp-month-total ${net >= 0 ? 'good' : 'bad'}">${MONEY_INPUT.format(net)}</td>`;
+      return `<td class="bp-month-total ${net >= 0 ? 'good nf-gain' : 'bad nf-loss'}">${MONEY_INPUT.format(net)}</td>`;
     }).join('');
     const {net} = computeSummary();
-    return `<tr class="bp-totals-row bp-net-row" data-role="net"><td class="bp-category">Net</td>${cells}<td class="bp-total ${net >= 0 ? 'good' : 'bad'}">${MONEY_INPUT.format(net)}</td></tr>`;
+    return `<tr class="bp-totals-row bp-net-row" data-role="net"><th scope="row" class="bp-category">Net</th>${cells}<td class="bp-total ${net >= 0 ? 'good nf-gain' : 'bad nf-loss'}">${MONEY_INPUT.format(net)}</td></tr>`;
   }
 
   function monthTotalsHtml() {
@@ -242,7 +242,7 @@ window.HubBudgetPlan = (() => {
   function render() {
     if (!plan) return;
     $('bp-year-label').textContent = String(year);
-    const head = `<tr><th>Category</th>${MONTH_LABELS.map(month => `<th>${month}</th>`).join('')}<th>Total</th></tr>`;
+    const head = `<tr><th scope="col">Category</th>${MONTH_LABELS.map(month => `<th scope="col">${month}</th>`).join('')}<th scope="col">Total</th></tr>`;
     const body = sectionHtml('Income', plan.income_categories) + sectionHtml('Expenses', plan.expense_categories) + monthTotalsHtml();
     $('bp-table').innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
     updateUnsavedIndicator();

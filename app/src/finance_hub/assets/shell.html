@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NOFACE</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2342d6a4'/%3E%3Cstop offset='1' stop-color='%236c8cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='34' height='34' rx='9' fill='url(%23g)'/%3E%3Cpolyline points='9.5,24.5 9.5,10.5 24.5,24.5 24.5,11' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24.5' cy='9.5' r='2.4' fill='%23fff'/%3E%3C/svg%3E">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='9' fill='%2349d3a1'/%3E%3Cpolyline points='9.5,24.5 9.5,10.5 24.5,24.5 24.5,11' fill='none' stroke='%230a0d13' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24.5' cy='9.5' r='2.4' fill='%230a0d13'/%3E%3C/svg%3E">
+<script src="/assets/chart.umd.min.js"></script>
 <link rel="stylesheet" href="/assets/theme.css">
 <link rel="stylesheet" href="/assets/budget.css">
 <link rel="stylesheet" href="/assets/budget-plan.css">
@@ -15,414 +15,539 @@
 </head>
 <body>
 <header class="hub-top">
-  <div class="brand">
-    <svg class="brand-mark" viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">
-      <defs><linearGradient id="noface-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#42d6a4"/><stop offset="1" stop-color="#6c8cff"/></linearGradient></defs>
-      <rect width="34" height="34" rx="9" fill="url(#noface-grad)"/>
-      <polyline points="9.5,24.5 9.5,10.5 24.5,24.5 24.5,11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="24.5" cy="9.5" r="2.4" fill="#fff"/>
-    </svg>
-    <div>
-      <h1 class="brand-name">NOFACE</h1>
-      <div class="brand-sub">Net-worth, Outflows, Financial Accounts, Cashflow &amp; Expenses</div>
+  <div class="hub-top-inner">
+    <div class="brand" title="Net-worth, Outflows, Financial Accounts, Cashflow &amp; Expenses">
+      <svg class="brand-mark" viewBox="0 0 34 34" width="28" height="28" aria-hidden="true">
+        <rect class="brand-tile" width="34" height="34" rx="9"/>
+        <polyline class="brand-n" points="9.5,24.5 9.5,10.5 24.5,24.5 24.5,11" fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle class="brand-dot" cx="24.5" cy="9.5" r="2.4"/>
+      </svg>
+      <span class="brand-name">NOFACE</span>
     </div>
+    <nav class="hub-nav" id="hub-nav" aria-label="Views">
+      <button data-view="budget" class="active" aria-current="page">Report</button>
+      <button data-view="budget-plan">Budget</button>
+      <button data-view="portfolio">Portfolio</button>
+      <button data-view="retirement">Retirement</button>
+      <button data-view="journal">Journal</button>
+    </nav>
   </div>
-  <nav class="hub-nav" id="hub-nav">
-    <button data-view="budget" class="active">Report</button>
-    <button data-view="budget-plan">Budget</button>
-    <button data-view="portfolio">Portfolio</button>
-    <button data-view="retirement">Retirement</button>
-    <button data-view="journal">Journal</button>
-  </nav>
 </header>
 
 <section id="view-budget-plan" class="hub-view view-budget-plan">
-  <div class="shell">
-    <header class="top">
-      <div>
-        <div class="eyebrow">Budget</div>
-        <h1>Plan the year</h1>
-        <div class="sub" id="bp-status"></div>
+  <div class="nf-view">
+    <header class="nf-head">
+      <div class="nf-head-text">
+        <h1 class="nf-title">Budget</h1>
+        <div class="nf-status" id="bp-status"></div>
       </div>
-      <div class="controls">
+      <div class="nf-controls">
         <div class="year-switch">
-          <button type="button" id="bp-prev-year" aria-label="Previous year">‹</button>
+          <button type="button" class="nf-btn nf-btn--icon" id="bp-prev-year" aria-label="Previous year"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <span class="year-label" id="bp-year-label"></span>
-          <button type="button" id="bp-next-year" aria-label="Next year">›</button>
+          <button type="button" class="nf-btn nf-btn--icon" id="bp-next-year" aria-label="Next year"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
-        <button type="button" class="bp-button" id="bp-fill-suggestions">Fill blanks with suggestions</button>
-        <button type="button" class="bp-button primary" id="bp-save">Save changes</button>
-        <span class="unsaved-indicator" id="bp-unsaved" hidden>Unsaved changes</span>
+        <button type="button" class="nf-btn" id="bp-fill-suggestions">Fill blanks with suggestions</button>
+        <span class="unsaved-indicator nf-warn" id="bp-unsaved" hidden>Unsaved changes</span>
+        <button type="button" class="nf-btn nf-btn--primary" id="bp-save">Save changes</button>
       </div>
     </header>
-    <div class="bp-summary" id="bp-summary">
-      <div class="bp-stat"><span class="bp-stat-label">Total income</span><span class="bp-stat-value" id="bp-total-income">—</span></div>
-      <div class="bp-stat"><span class="bp-stat-label">Total expenses</span><span class="bp-stat-value" id="bp-total-expenses">—</span></div>
-      <div class="bp-stat"><span class="bp-stat-label">Net</span><span class="bp-stat-value" id="bp-net">—</span></div>
+    <div class="nf-stats" id="bp-summary" aria-label="Year totals">
+      <div class="nf-stat"><span class="nf-stat-label">Total income</span><span class="nf-stat-value" id="bp-total-income">—</span></div>
+      <div class="nf-stat"><span class="nf-stat-label">Total expenses</span><span class="nf-stat-value" id="bp-total-expenses">—</span></div>
+      <div class="nf-stat"><span class="nf-stat-label">Net</span><span class="nf-stat-value" id="bp-net">—</span></div>
     </div>
-    <div class="table-wrap">
-      <table id="bp-table" class="bp-grid"></table>
-    </div>
+    <section class="nf-panel bp-panel">
+      <div class="table-wrap nf-table-wrap">
+        <table id="bp-table" class="bp-grid nf-table"></table>
+      </div>
+    </section>
   </div>
 </section>
 
 <section id="view-budget" class="hub-view view-budget active">
-  <div class="shell">
-    <header class="top">
-      <div>
-        <div class="sub" id="asof"></div>
+  <div class="nf-view">
+    <header class="nf-head">
+      <div class="nf-head-text">
+        <h1 class="nf-title">Report</h1>
+        <div class="nf-status" id="asof"></div>
         <div class="window-error" id="window-error"></div>
       </div>
-      <div class="controls">
-        <div class="control" id="period-control"><label class="label">Report month</label><input type="month" id="period"></div>
+      <div class="nf-controls">
+        <div class="nf-field" id="period-control"><label for="period">Report month</label><input class="nf-input" type="month" id="period"></div>
         <div class="custom-controls" id="custom-controls">
-          <div class="control"><label class="label">From month</label><input type="month" id="custom-start"></div>
-          <div class="control"><label class="label">To month</label><input type="month" id="custom-end"></div>
+          <div class="nf-field"><label for="custom-start">From month</label><input class="nf-input" type="month" id="custom-start"></div>
+          <div class="nf-field"><label for="custom-end">To month</label><input class="nf-input" type="month" id="custom-end"></div>
         </div>
-        <div class="control"><label class="label">View</label>
-          <div class="switch">
-            <button data-mode="monthly" class="active">Month</button>
-            <button data-mode="ytd">Year to date</button>
-            <button data-mode="yoy">YoY</button>
-            <button data-mode="custom">Custom</button>
+        <div class="nf-field"><span class="nf-field-label" id="view-mode-label">View</span>
+          <div class="nf-seg" role="group" aria-labelledby="view-mode-label">
+            <button type="button" data-mode="monthly" class="active">Month</button>
+            <button type="button" data-mode="ytd">Year to date</button>
+            <button type="button" data-mode="yoy">YoY</button>
+            <button type="button" data-mode="custom">Custom</button>
           </div>
         </div>
         <div class="custom-controls" id="yoy-controls">
-          <div class="control"><label class="label">YoY period</label>
-            <div class="switch">
-              <button data-yoy-basis="monthly" class="active">Monthly</button>
-              <button data-yoy-basis="ytd">Year to date</button>
+          <div class="nf-field"><span class="nf-field-label" id="yoy-basis-label">YoY period</span>
+            <div class="nf-seg" role="group" aria-labelledby="yoy-basis-label">
+              <button type="button" data-yoy-basis="monthly" class="active">Monthly</button>
+              <button type="button" data-yoy-basis="ytd">Year to date</button>
             </div>
           </div>
         </div>
       </div>
     </header>
-    <section class="cards">
-      <div class="card income-card">
-        <div class="label">Income sources</div>
+    <section class="nf-stats" aria-label="Period summary">
+      <div class="income-card">
         <div class="income-sources">
-          <button type="button" class="income-source drill-trigger" id="income-drill"><span class="source-name">Operating income</span><span class="value" id="income"></span><span class="compare" id="income-cmp"></span></button>
-          <button type="button" class="income-source drill-trigger" id="investment-income-drill"><span class="source-name">Investment gain / loss</span><span class="value" id="investment-income"></span><span class="compare" id="investment-income-cmp"></span></button>
+          <button type="button" class="nf-stat income-source drill-trigger" id="income-drill"><span class="nf-stat-label source-name">Operating income</span><span class="nf-stat-value value" id="income"></span><span class="nf-stat-note compare" id="income-cmp"></span></button>
+          <button type="button" class="nf-stat income-source drill-trigger" id="investment-income-drill"><span class="nf-stat-label source-name">Investment gain / loss</span><span class="nf-stat-value value" id="investment-income"></span><span class="nf-stat-note compare" id="investment-income-cmp"></span></button>
         </div>
         <div class="income-combined"><span>Combined economic income</span><strong id="income-combined"></strong></div>
       </div>
-      <button type="button" class="card drill-trigger" id="spending-drill"><span class="label">Spending</span><span class="value" id="spending"></span><span class="compare" id="spending-cmp"></span></button>
-      <div class="card"><div class="label">Operating surplus / deficit</div><div class="value" id="surplus"></div><div class="compare" id="surplus-cmp"></div></div>
-      <div class="card"><div class="label">Savings rate</div><div class="value" id="saving-rate"></div><div class="rate-basis">of operating income</div><div class="compare" id="saving-cmp"></div></div>
-      <div class="card"><div class="label">Net worth</div><div class="value" id="networth"></div><div class="compare" id="networth-cmp"></div></div>
+      <button type="button" class="nf-stat drill-trigger" id="spending-drill"><span class="nf-stat-label label">Spending</span><span class="nf-stat-value value" id="spending"></span><span class="nf-stat-note compare" id="spending-cmp"></span></button>
+      <div class="nf-stat"><div class="nf-stat-label label">Operating surplus / deficit</div><div class="nf-stat-value value" id="surplus"></div><div class="nf-stat-note compare" id="surplus-cmp"></div></div>
+      <div class="nf-stat"><div class="nf-stat-label label">Savings rate</div><div class="nf-stat-value value" id="saving-rate"></div><div class="rate-basis">of operating income</div><div class="nf-stat-note compare" id="saving-cmp"></div></div>
+      <div class="nf-stat"><div class="nf-stat-label label">Net worth</div><div class="nf-stat-value value" id="networth"></div><div class="nf-stat-note compare" id="networth-cmp"></div></div>
     </section>
-    <section class="grid">
-      <div class="panel"><div class="title-row"><div class="panel-title" id="trend-title">Monthly cash flow</div><div class="legend-note" id="trend-note">Actual operating income and spending</div></div><div class="chart"><canvas id="trend-chart"></canvas></div></div>
-      <div class="panel"><div class="title-row"><div class="panel-title">Where spending went</div><div class="legend-note" id="spend-total"></div></div><div class="spending-layout"><div class="chart"><canvas id="spending-chart"></canvas></div><div class="spending-legend" id="spending-legend" aria-label="Spending categories"></div></div></div>
+    <section class="nf-grid">
+      <div class="nf-panel nf-span-8"><div class="nf-panel-head"><h2 class="nf-panel-title">Category detail</h2><div class="category-tools"><span class="nf-note" id="category-note">Positive variance is favourable</span><div class="nf-seg" role="group" aria-label="Category kind"><button type="button" class="active" data-kind="expense">Expenses</button><button type="button" data-kind="income">Income</button></div></div></div><div class="nf-table-wrap"><table class="nf-table"><thead><tr>
+        <th scope="col" aria-sort="none"><button type="button" class="sort-heading" data-detail-sort="category">Category</button></th>
+        <th scope="col" class="right num" aria-sort="descending"><button type="button" class="sort-heading" data-detail-sort="actual"><span id="detail-current">Actual</span></button></th>
+        <th scope="col" class="right num" aria-sort="none"><button type="button" class="sort-heading" data-detail-sort="compare"><span id="detail-compare">Budget</span></button></th>
+        <th scope="col" class="right num" aria-sort="none"><button type="button" class="sort-heading" data-detail-sort="delta"><span id="detail-delta">Variance</span></button></th>
+        <th scope="col" class="of-budget" id="detail-of">Of budget</th>
+      </tr></thead><tbody id="category-body"><tr><td colspan="5" class="empty">Loading category detail…</td></tr></tbody></table></div><p class="nf-note table-hint">Every row and figure opens its journal lines in the side sheet.</p></div>
+      <div class="nf-panel nf-span-4"><div class="nf-panel-head"><h2 class="nf-panel-title">Where spending went</h2><div class="nf-note" id="spend-total"></div></div><div class="spending-layout"><div class="chart donut"><canvas id="spending-chart" role="img" aria-label="Doughnut chart of spending by category"></canvas></div><div class="spending-legend" id="spending-legend" aria-label="Spending categories"></div></div></div>
     </section>
-    <section class="grid">
-      <div class="panel"><div class="title-row"><div class="panel-title" id="category-title">Budget vs actual</div><div class="tabs"><button class="tab active" data-kind="expense">Expenses</button><button class="tab" data-kind="income">Income</button></div></div><div class="chart tall"><canvas id="category-chart"></canvas></div></div>
-      <div class="panel"><div class="title-row"><div class="panel-title">Category detail</div><div class="legend-note" id="category-note">Positive variance is favourable</div></div><div class="table-wrap"><table><thead><tr>
-        <th aria-sort="none"><button type="button" class="sort-heading" data-detail-sort="category">Category</button></th>
-        <th class="right" aria-sort="descending"><button type="button" class="sort-heading" data-detail-sort="actual"><span id="detail-current">Actual</span></button></th>
-        <th class="right" aria-sort="none"><button type="button" class="sort-heading" data-detail-sort="compare"><span id="detail-compare">Budget</span></button></th>
-        <th class="right" aria-sort="none"><button type="button" class="sort-heading" data-detail-sort="delta"><span id="detail-delta">Variance</span></button></th>
-      </tr></thead><tbody id="category-body"></tbody></table></div></div>
+    <section class="nf-grid">
+      <div class="nf-panel nf-span-6"><div class="nf-panel-head"><h2 class="nf-panel-title" id="category-title">Budget vs actual</h2></div><div class="chart tall"><canvas id="category-chart" role="img" aria-label="Bar chart comparing actual with budget or prior year by category"></canvas></div></div>
+      <div class="nf-panel nf-span-6"><div class="nf-panel-head"><h2 class="nf-panel-title" id="trend-title">Monthly cash flow</h2><div class="nf-note" id="trend-note">Actual operating income and spending</div></div><div class="chart tall"><canvas id="trend-chart" role="img" aria-label="Chart of monthly operating income, spending and surplus"></canvas></div></div>
     </section>
-    <section class="grid">
-      <div class="panel"><div class="title-row"><div class="panel-title">Net worth history</div><div class="legend-note">At each month end</div></div><div class="chart"><canvas id="networth-chart"></canvas></div></div>
-      <div class="panel"><div class="title-row"><div class="panel-title">Balance sheet</div><div class="legend-note" id="balance-date"></div></div><div class="accounts"><div><div class="label">Assets</div><div class="account-total" id="asset-total"></div><div id="assets"></div></div><div><div class="label">Liabilities</div><div class="account-total" id="liability-total"></div><div id="liabilities"></div></div></div></div>
+    <section class="nf-grid">
+      <div class="nf-panel nf-span-7"><div class="nf-panel-head"><h2 class="nf-panel-title">Net worth history</h2><div class="nf-note">At each month end</div></div><div class="chart"><canvas id="networth-chart" role="img" aria-label="Line chart of net worth at each month end"></canvas></div></div>
+      <div class="nf-panel nf-span-5"><div class="nf-panel-head"><h2 class="nf-panel-title">Balance sheet</h2><div class="nf-note" id="balance-date"></div></div><div class="accounts"><div><div class="nf-label">Assets</div><div class="account-total" id="asset-total"></div><div id="assets"></div></div><div><div class="nf-label">Liabilities</div><div class="account-total" id="liability-total"></div><div id="liabilities"></div></div></div></div>
     </section>
-    <div class="footer" id="footer"></div>
+    <div class="footer nf-note" id="footer"></div>
   </div>
-  <div class="tx-backdrop" id="tx-backdrop" hidden>
-    <aside class="tx-drawer" role="dialog" aria-modal="true" aria-labelledby="tx-title">
-      <header class="tx-head"><div><div class="eyebrow">Journal detail</div><h2 id="tx-title">Transactions</h2><div class="tx-summary" id="tx-summary"></div></div><button type="button" class="tx-close" id="tx-close" aria-label="Close transaction detail">×</button></header>
-      <div class="tx-filters">
-        <label>From<input type="date" id="tx-start"></label>
-        <label>To<input type="date" id="tx-end"></label>
-        <label>Category<select id="tx-category"></select></label>
-        <label>Account<input type="text" id="tx-account" data-combo="tx-filter-account-list" autocomplete="off" placeholder="All accounts"><datalist id="tx-filter-account-list"></datalist></label>
-        <label class="tx-search">Search<input type="search" id="tx-search" placeholder="Date, account, or note"></label>
-      </div>
-      <div class="tx-error" id="tx-error"></div>
-      <div class="tx-table-wrap"><table><thead><tr><th>Row</th><th>Date</th><th>Debit</th><th>Credit</th><th class="right">Amount</th><th class="right">Impact</th><th>Note</th><th aria-label="Actions"></th></tr></thead><tbody id="tx-body"></tbody></table></div>
-      <footer class="tx-footer"><span id="tx-page-summary"></span><div><button type="button" id="tx-prev">Previous</button><button type="button" id="tx-next">Next</button></div></footer>
-    </aside>
-  </div>
+  <div class="nf-drawer-backdrop" id="tx-backdrop"></div>
+  <aside class="nf-drawer" id="tx-drawer" hidden role="dialog" aria-modal="true" aria-labelledby="tx-title">
+    <header class="tx-head"><div><h2 id="tx-title">Transactions</h2><div class="tx-summary" id="tx-summary"></div></div><button type="button" class="nf-btn nf-btn--icon tx-close" id="tx-close" aria-label="Close transaction detail"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></header>
+    <div class="tx-filters">
+      <div class="nf-field"><label for="tx-start">From</label><input class="nf-input" type="date" id="tx-start"></div>
+      <div class="nf-field"><label for="tx-end">To</label><input class="nf-input" type="date" id="tx-end"></div>
+      <div class="nf-field"><label for="tx-category">Category</label><select class="nf-input" id="tx-category"></select></div>
+      <div class="nf-field"><label for="tx-account">Account</label><input class="nf-input" type="text" id="tx-account" data-combo="tx-filter-account-list" autocomplete="off" placeholder="All accounts"><datalist id="tx-filter-account-list"></datalist></div>
+      <div class="nf-field tx-search"><label for="tx-search">Search</label><input class="nf-input" type="search" id="tx-search" placeholder="Date, account, or note"></div>
+    </div>
+    <div class="tx-error" id="tx-error"></div>
+    <div class="tx-table-wrap"><table class="nf-table"><thead><tr><th scope="col">Row</th><th scope="col">Date</th><th scope="col">Debit</th><th scope="col">Credit</th><th scope="col" class="right num">Amount</th><th scope="col" class="right num">Impact</th><th scope="col">Note</th><th scope="col" aria-label="Actions"></th></tr></thead><tbody id="tx-body"></tbody></table></div>
+    <footer class="tx-footer"><span id="tx-page-summary"></span><div class="tx-pager"><button type="button" class="nf-btn nf-btn--sm" id="tx-prev">Previous</button><button type="button" class="nf-btn nf-btn--sm" id="tx-next">Next</button></div></footer>
+  </aside>
 </section>
 
 <section id="view-portfolio" class="hub-view view-portfolio">
-  <div class="refresh-row">
-    <button class="refresh-button" id="pf-refresh">Refresh from LSEG</button>
-    <span class="refresh-status" id="pf-refresh-status"></span>
-  </div>
-  <pre class="refresh-log" id="pf-refresh-log" style="display:none"></pre>
-
-  <div id="pf-empty" class="empty-state" style="display:none">No cached portfolio data yet. Upload your Wealthsimple activities export under Journal → Import → Portfolio transactions, then open LSEG Workspace and press Refresh above to run the pipeline.</div>
-
-  <div id="pf-content" style="display:none">
-    <div class="cards-header">
-      <span class="info-icon" tabindex="0">i<span class="info-tooltip">Since-Inception, 1Y, and YTD figures are money-weighted returns: they reflect the return on your actual invested dollars, accounting for when you contributed or withdrew cash. The Return Window and Performance by Horizon sections below use time-weighted returns instead, which strip out contribution timing so they're fair for comparing against the benchmark.</span></span>
-    </div>
-    <div class="cards">
-      <div class="card"><div class="card-label">Total Portfolio Value</div><div class="card-value" id="total-value"></div><div class="as-of" id="as-of"></div></div>
-      <div class="card"><div class="card-label">Accrued Gain</div><div class="card-value" id="gain-badge"></div></div>
-      <div class="card"><div class="card-label">Since-Inception Annualized Return</div><div class="card-value" id="card-total-return">—</div></div>
-      <div class="card"><div class="card-label">1Y Return</div><div class="card-value" id="card-one-year">—</div></div>
-      <div class="card"><div class="card-label">YTD Return</div><div class="card-value" id="card-ytd"></div></div>
-      <div class="card"><div class="card-label">Sharpe Ratio</div><div class="card-value" id="card-sharpe"></div></div>
-      <div class="card"><div class="card-label">Total Cost Base</div><div class="card-value" id="card-cost-base"></div></div>
-    </div>
-
-    <div class="section">
-      <div class="section-title-row">
-        <div class="section-title">Return Window</div>
-        <span class="info-icon" tabindex="0">i<span class="info-tooltip">This window uses time-weighted returns, which exclude the effect of contribution and withdrawal timing — the standard basis for comparing your portfolio against the benchmark blend.</span></span>
+  <div class="nf-view">
+    <header class="nf-head">
+      <div class="nf-head-text">
+        <h1 class="nf-title">Portfolio</h1>
+        <div class="nf-status" id="as-of"></div>
       </div>
-      <div class="method-note" id="benchmark-method"></div>
-      <div class="window-controls">
-        <label>From<input type="date" id="window-start"></label>
-        <label>To<input type="date" id="window-end"></label>
-        <div class="quick-ranges">
-          <button class="range-button" data-range="ytd">YTD</button>
-          <button class="range-button" data-range="1y">1Y</button>
-          <button class="range-button" data-range="3y">3Y</button>
-          <button class="range-button" data-range="5y">5Y</button>
-          <button class="range-button" data-range="all">Since inception</button>
+      <div class="nf-controls refresh-row">
+        <span class="nf-note refresh-status" id="pf-refresh-status" role="status"></span>
+        <button type="button" class="nf-btn" id="pf-refresh">Refresh from LSEG</button>
+      </div>
+    </header>
+    <details class="nf-panel nf-disclosure refresh-log-panel" id="pf-refresh-log-panel" hidden>
+      <summary>Last refresh log</summary>
+      <pre class="nf-disclosure-body refresh-log" id="pf-refresh-log"></pre>
+    </details>
+
+    <section class="nf-panel" id="pf-loading" aria-label="Loading portfolio">
+      <div class="nf-state" role="status">
+        <span class="visually-hidden">Loading the cached portfolio…</span>
+        <span class="nf-skel pf-skel-wide"></span>
+        <span class="nf-skel pf-skel-mid"></span>
+        <span class="nf-skel pf-skel-short"></span>
+      </div>
+    </section>
+
+    <section class="nf-panel" id="pf-load-error" hidden>
+      <div class="nf-state nf-state--error" role="alert">
+        <div class="nf-state-title">Couldn't load the portfolio</div>
+        <p class="pf-state-text" id="pf-load-error-text"></p>
+        <button type="button" class="nf-btn" id="pf-retry">Try again</button>
+      </div>
+    </section>
+
+    <section class="nf-panel" id="pf-empty" hidden>
+      <div class="nf-state nf-state--empty">
+        <div class="nf-state-title">No cached portfolio data yet.</div>
+        <p class="pf-state-text">Upload your Wealthsimple activities export under Journal → Import → Portfolio transactions, then open LSEG Workspace and press Refresh above to run the pipeline.</p>
+      </div>
+    </section>
+
+    <div id="pf-content" class="pf-content" hidden>
+      <section class="nf-stats pf-summary" aria-label="Portfolio summary">
+        <div class="nf-stat"><span class="nf-stat-label">Total portfolio value</span><span class="nf-stat-value" id="total-value">—</span></div>
+        <div class="nf-stat"><span class="nf-stat-label">Accrued gain</span><span class="nf-stat-value" id="gain-badge">—</span></div>
+        <div class="nf-stat"><span class="nf-stat-label">Since-inception annualized return</span><span class="nf-stat-value" id="card-total-return">—</span><span class="nf-stat-note">Money-weighted</span></div>
+        <div class="nf-stat"><span class="nf-stat-label">1Y return</span><span class="nf-stat-value" id="card-one-year">—</span><span class="nf-stat-note">Money-weighted</span></div>
+        <div class="nf-stat"><span class="nf-stat-label">YTD return</span><span class="nf-stat-value" id="card-ytd">—</span><span class="nf-stat-note">Money-weighted</span></div>
+        <div class="nf-stat"><span class="nf-stat-label">Sharpe ratio</span><span class="nf-stat-value" id="card-sharpe">—</span></div>
+        <div class="nf-stat"><span class="nf-stat-label">Total cost base</span><span class="nf-stat-value" id="card-cost-base">—</span></div>
+      </section>
+      <details class="nf-disclosure info-disclosure">
+        <summary>Money-weighted and time-weighted returns</summary>
+        <p class="nf-disclosure-body">Since-Inception, 1Y, and YTD figures are money-weighted returns: they reflect the return on your actual invested dollars, accounting for when you contributed or withdrew cash. The Return Window and Performance by Horizon sections below use time-weighted returns instead, which strip out contribution timing so they're fair for comparing against the benchmark.</p>
+      </details>
+
+      <section class="nf-panel return-window">
+        <div class="nf-panel-head">
+          <h2 class="nf-panel-title">Return window</h2>
+          <div class="window-range">
+            <div class="nf-field"><label for="window-start">From</label><input class="nf-input" type="date" id="window-start"></div>
+            <div class="nf-field"><label for="window-end">To</label><input class="nf-input" type="date" id="window-end"></div>
+            <div class="nf-seg quick-ranges" role="group" aria-label="Quick ranges">
+              <button type="button" class="range-button" data-range="ytd" aria-pressed="false">YTD</button>
+              <button type="button" class="range-button" data-range="1y" aria-pressed="false">1Y</button>
+              <button type="button" class="range-button" data-range="3y" aria-pressed="false">3Y</button>
+              <button type="button" class="range-button" data-range="5y" aria-pressed="false">5Y</button>
+              <button type="button" class="range-button" data-range="all" aria-pressed="false">Since inception</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="window-error" id="pf-window-error"></div>
-      <div class="window-results">
-        <div class="window-result"><div class="card-label">Portfolio Annualized Return</div><div class="card-value" id="window-portfolio"></div></div>
-        <div class="window-result"><div class="card-label">Benchmark Annualized Return</div><div class="card-value" id="window-benchmark"></div></div>
-        <div class="window-result"><div class="card-label">Annualized Difference</div><div class="card-value" id="window-difference"></div></div>
-        <div class="window-result"><div class="card-label">Portfolio Period Return</div><div class="card-value" id="window-period"></div></div>
-      </div>
-      <div class="chart-wrap"><canvas id="return-window-chart"></canvas></div>
-    </div>
-
-    <div class="section">
-      <div class="section-title-row">
-        <div class="section-title">Performance by Horizon</div>
-        <span class="info-icon" tabindex="0">i<span class="info-tooltip">These figures use time-weighted returns, which exclude the effect of contribution and withdrawal timing — the standard basis for comparing your portfolio against the benchmark blend.</span></span>
-      </div>
-      <div class="method-note">Contributions and withdrawals are excluded so horizons are directly comparable. YTD is cumulative; 1Y, 3Y, 5Y, and since-inception returns are annualized.</div>
-      <div class="table-wrap">
-        <table class="detail-table" id="performance-table">
-          <thead><tr>
-            <th>Horizon</th>
-            <th>Return Basis</th>
-            <th class="right">Portfolio Return</th>
-            <th class="right">Benchmark Return</th>
-            <th class="right">Difference</th>
-          </tr></thead>
-          <tbody id="performance-body"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Risk &amp; Benchmark Statistics</div>
-      <div class="method-note">Risk statistics use daily time-weighted returns, so contributions do not distort volatility or benchmark-relative measures. Annualization uses 252 trading days.</div>
-      <div class="stats-grid" id="risk-grid"></div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Portfolio Value (CAD)</div>
-      <div class="chart-wrap"><canvas id="value-chart"></canvas></div>
-    </div>
-
-    <div class="two-col">
-      <div class="section" style="margin-bottom:0">
-        <div class="section-title">Asset Allocation</div>
-        <div class="method-note">Unknown, Other, and Not Classified buckets are excluded; the remaining displayed allocation is normalized to 100%.</div>
-        <div class="tabs" id="exp-tabs">
-          <button class="tab active" data-key="asset_class">Asset Class</button>
-          <button class="tab" data-key="geography">Geography</button>
-          <button class="tab" data-key="sector">Sector</button>
+        <details class="nf-disclosure info-disclosure">
+          <summary>Time-weighted returns</summary>
+          <p class="nf-disclosure-body">This window uses time-weighted returns, which exclude the effect of contribution and withdrawal timing — the standard basis for comparing your portfolio against the benchmark blend.</p>
+        </details>
+        <p class="nf-note method-note" id="benchmark-method"></p>
+        <div class="window-error" id="pf-window-error" role="alert"></div>
+        <div class="nf-stats nf-stats--inset window-results" aria-label="Return window results">
+          <div class="nf-stat"><span class="nf-stat-label">Portfolio annualized return</span><span class="nf-stat-value" id="window-portfolio">—</span></div>
+          <div class="nf-stat"><span class="nf-stat-label">Benchmark annualized return</span><span class="nf-stat-value" id="window-benchmark">—</span></div>
+          <div class="nf-stat"><span class="nf-stat-label">Annualized difference</span><span class="nf-stat-value" id="window-difference">—</span></div>
+          <div class="nf-stat"><span class="nf-stat-label">Portfolio period return</span><span class="nf-stat-value" id="window-period">—</span></div>
         </div>
-        <div class="chart-wrap-sm"><canvas id="alloc-chart"></canvas></div>
-      </div>
-      <div class="section" style="margin-bottom:0">
-        <div class="section-title">Account Breakdown</div>
-        <div class="chart-wrap-sm"><canvas id="account-chart"></canvas></div>
-      </div>
-    </div>
+        <div class="chart-wrap"><canvas id="return-window-chart" role="img" aria-label="Line chart of cumulative time-weighted return for the portfolio and its benchmark over the chosen window"></canvas></div>
+      </section>
 
-    <div class="section">
-      <div class="holdings-header">
-        <div class="section-title">Holdings</div>
-        <div class="holdings-controls">
-          <div class="holdings-summary" id="holdings-summary"></div>
-          <button type="button" class="overrides-toggle" id="pf-overrides-toggle">Manual prices</button>
-          <label>Account<select id="account-filter"><option value="">All accounts</option></select></label>
-          <label>Show<select id="holdings-page-size" class="page-size">
-            <option value="20">20</option><option value="50">50</option>
-            <option value="100">100</option><option value="all">All</option>
-          </select></label>
+      <section class="nf-grid">
+        <div class="nf-panel nf-span-7">
+          <div class="nf-panel-head"><h2 class="nf-panel-title">Performance by horizon</h2></div>
+          <details class="nf-disclosure info-disclosure">
+            <summary>Time-weighted returns</summary>
+            <p class="nf-disclosure-body">These figures use time-weighted returns, which exclude the effect of contribution and withdrawal timing — the standard basis for comparing your portfolio against the benchmark blend.</p>
+          </details>
+          <p class="nf-note method-note">Contributions and withdrawals are excluded so horizons are directly comparable. YTD is cumulative; 1Y, 3Y, 5Y, and since-inception returns are annualized.</p>
+          <div class="nf-table-wrap">
+            <table class="nf-table" id="performance-table">
+              <thead><tr>
+                <th scope="col">Horizon</th>
+                <th scope="col">Return basis</th>
+                <th scope="col" class="num">Portfolio return</th>
+                <th scope="col" class="num">Benchmark return</th>
+                <th scope="col" class="num">Difference</th>
+              </tr></thead>
+              <tbody id="performance-body"></tbody>
+            </table>
+          </div>
         </div>
-      </div>
-      <div class="overrides-panel" id="pf-overrides" hidden></div>
-      <table id="holdings-table">
-        <thead><tr>
-          <th data-col="ticker">Ticker</th>
-          <th data-col="name">Name</th>
-          <th data-col="units" class="right">Units</th>
-          <th data-col="price_cad" class="right">Price (CAD)</th>
-          <th data-col="value_cad" class="right">Value (CAD)</th>
-          <th data-col="total_acb" class="right">Cost Base</th>
-          <th data-col="accrued_gain_cad" class="right">Gain $</th>
-          <th data-col="accrued_gain_pct" class="right">Gain %</th>
-          <th data-col="weight" class="right">Weight</th>
-        </tr></thead>
-        <tbody id="holdings-body"></tbody>
-      </table>
-      <div class="holdings-pager" id="holdings-pager" hidden>
-        <button type="button" class="range-button" id="holdings-prev">‹ Prev</button>
-        <span id="holdings-page-info"></span>
-        <button type="button" class="range-button" id="holdings-next">Next ›</button>
-      </div>
+        <div class="nf-panel nf-span-5">
+          <div class="nf-panel-head"><h2 class="nf-panel-title">Risk and benchmark statistics</h2></div>
+          <p class="nf-note method-note">Risk statistics use daily time-weighted returns, so contributions do not distort volatility or benchmark-relative measures. Annualization uses 252 trading days.</p>
+          <dl class="risk-grid" id="risk-grid"></dl>
+        </div>
+      </section>
+
+      <section class="nf-panel">
+        <div class="nf-panel-head"><h2 class="nf-panel-title">Portfolio value (CAD)</h2><span class="nf-note">Hover to see net contributions</span></div>
+        <div class="chart-wrap"><canvas id="value-chart" role="img" aria-label="Area chart of portfolio value in CAD over the chosen window, with net contributions on hover"></canvas></div>
+      </section>
+
+      <section class="nf-grid">
+        <div class="nf-panel nf-span-6">
+          <div class="nf-panel-head">
+            <h2 class="nf-panel-title">Asset allocation</h2>
+            <div class="nf-seg tabs" id="exp-tabs" role="group" aria-label="Allocation by">
+              <button type="button" class="tab active" data-key="asset_class" aria-pressed="true">Asset class</button>
+              <button type="button" class="tab" data-key="geography" aria-pressed="false">Geography</button>
+              <button type="button" class="tab" data-key="sector" aria-pressed="false">Sector</button>
+            </div>
+          </div>
+          <div class="chart-wrap-sm" id="alloc-chart-wrap"><canvas id="alloc-chart" role="img" aria-label="Doughnut chart of the classified allocation for the chosen grouping"></canvas></div>
+          <p class="nf-note" id="alloc-empty" hidden>No classified holdings for this grouping in the cached portfolio.</p>
+          <p class="nf-note method-note">Unknown, Other, and Not Classified buckets are excluded; the remaining displayed allocation is normalized to 100%.</p>
+        </div>
+        <div class="nf-panel nf-span-6">
+          <div class="nf-panel-head"><h2 class="nf-panel-title">Account breakdown</h2></div>
+          <div class="chart-wrap-sm" id="account-chart-wrap"><canvas id="account-chart" role="img" aria-label="Bar chart of portfolio value in CAD by account type"></canvas></div>
+          <p class="nf-note" id="account-empty" hidden>No account breakdown in the cached portfolio. Press Refresh from LSEG to rebuild it.</p>
+        </div>
+      </section>
+
+      <section class="nf-panel">
+        <div class="nf-panel-head holdings-header">
+          <h2 class="nf-panel-title">Holdings</h2>
+          <div class="holdings-controls">
+            <span class="nf-note holdings-summary" id="holdings-summary"></span>
+            <button type="button" class="nf-btn overrides-toggle" id="pf-overrides-toggle" aria-controls="pf-overrides" aria-expanded="false">Manual prices</button>
+            <div class="nf-field"><label for="account-filter">Account</label><select class="nf-input" id="account-filter"><option value="">All accounts</option></select></div>
+            <div class="nf-field"><label for="holdings-page-size">Show</label><select class="nf-input page-size" id="holdings-page-size">
+              <option value="20">20</option><option value="50">50</option>
+              <option value="100">100</option><option value="all">All</option>
+            </select></div>
+          </div>
+        </div>
+        <div class="overrides-panel" id="pf-overrides" hidden></div>
+        <div class="nf-table-wrap">
+          <table class="nf-table" id="holdings-table">
+            <thead><tr>
+              <th scope="col" data-col="ticker" aria-sort="none"><button type="button" class="sort-heading">Ticker</button></th>
+              <th scope="col" data-col="name" aria-sort="none"><button type="button" class="sort-heading">Name</button></th>
+              <th scope="col" data-col="units" class="num" aria-sort="none"><button type="button" class="sort-heading">Units</button></th>
+              <th scope="col" data-col="price_cad" class="num" aria-sort="none"><button type="button" class="sort-heading">Price (CAD)</button></th>
+              <th scope="col" data-col="value_cad" class="num" aria-sort="descending"><button type="button" class="sort-heading">Value (CAD)</button></th>
+              <th scope="col" data-col="total_acb" class="num" aria-sort="none"><button type="button" class="sort-heading">Cost base</button></th>
+              <th scope="col" data-col="accrued_gain_cad" class="num" aria-sort="none"><button type="button" class="sort-heading">Gain $</button></th>
+              <th scope="col" data-col="accrued_gain_pct" class="num" aria-sort="none"><button type="button" class="sort-heading">Gain %</button></th>
+              <th scope="col" data-col="weight" class="num" aria-sort="none"><button type="button" class="sort-heading">Weight</button></th>
+            </tr></thead>
+            <tbody id="holdings-body"></tbody>
+          </table>
+        </div>
+        <div class="holdings-pager" id="holdings-pager" hidden>
+          <span class="nf-note" id="holdings-page-info"></span>
+          <button type="button" class="nf-btn nf-btn--sm" id="holdings-prev"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Previous</span></button>
+          <button type="button" class="nf-btn nf-btn--sm" id="holdings-next"><span>Next</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+      </section>
     </div>
   </div>
 </section>
 
 <section id="view-retirement" class="hub-view view-retirement">
-  <div class="retirement-shell">
-    <header class="retirement-top">
-      <div>
-        <h2>Retirement planner</h2>
-        <div class="retirement-sub">A 10,000-path probability range, with fixed-return stress cases for context.</div>
+  <div class="nf-view retirement-shell">
+    <header class="nf-head">
+      <div class="nf-head-text">
+        <h1 class="nf-title">Retirement</h1>
+        <div class="nf-status">A 10,000-path probability range, with fixed-return stress cases for context.</div>
       </div>
-      <button type="button" class="secondary-button" id="rt-reset">Reset to live data</button>
+      <div class="nf-controls">
+        <button type="button" class="nf-btn" id="rt-reset">Reset to live data</button>
+      </div>
     </header>
 
-    <div class="source-cards">
-      <div class="source-card"><div class="label">Current portfolio</div><div class="source-value" id="rt-source-portfolio">—</div><div class="source-note" id="rt-portfolio-asof"></div></div>
-      <div class="source-card"><div class="label">YTD spending</div><div class="source-value" id="rt-source-ytd">—</div><div class="source-note" id="rt-budget-asof"></div></div>
-      <div class="source-card"><div class="label">Annualized spending</div><div class="source-value" id="rt-source-annualized">—</div><div class="source-note" id="rt-annualization-note"></div></div>
-      <div class="source-card" id="rt-tax-exempt-card"><div class="label">Tax-exempt amount</div><div class="source-value" id="rt-tax-exempt-total">—</div><div class="source-note" id="rt-tax-exempt-share">— of portfolio</div></div>
+    <section class="nf-stats source-cards" aria-label="Live inputs">
+      <div class="nf-stat"><span class="nf-stat-label">Current portfolio</span><span class="nf-stat-value" id="rt-source-portfolio">—</span><span class="nf-stat-note" id="rt-portfolio-asof"></span></div>
+      <div class="nf-stat"><span class="nf-stat-label">YTD spending</span><span class="nf-stat-value" id="rt-source-ytd">—</span><span class="nf-stat-note" id="rt-budget-asof"></span></div>
+      <div class="nf-stat"><span class="nf-stat-label">Annualized spending</span><span class="nf-stat-value" id="rt-source-annualized">—</span><span class="nf-stat-note" id="rt-annualization-note"></span></div>
+      <div class="nf-stat" id="rt-tax-exempt-card"><span class="nf-stat-label">Tax-exempt amount</span><span class="nf-stat-value" id="rt-tax-exempt-total">—</span><span class="nf-stat-note" id="rt-tax-exempt-share">— of portfolio</span></div>
+    </section>
+
+    <div class="rt-notices">
+      <p class="rt-source-line"><span class="nf-warn source-status" id="rt-source-status"></span><button type="button" class="nf-btn nf-btn--text nf-btn--sm open-portfolio" id="rt-open-portfolio" hidden>Open Portfolio to refresh</button></p>
+      <p class="forecast-error" id="rt-error" aria-live="polite"></p>
     </div>
 
-    <div class="source-status" id="rt-source-status"></div>
-    <button type="button" class="text-button" id="rt-open-portfolio">Open Portfolio to refresh</button>
-    <div class="forecast-error" id="rt-error"></div>
-
-    <div class="retirement-grid">
-      <section class="retirement-panel">
-        <div class="panel-title">Assumptions</div>
-        <div class="panel-note">Values are saved in this browser. Percentages are annual rates.</div>
-        <form class="assumption-grid" id="rt-form">
-          <label>Starting portfolio<input id="rt-portfolio" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
-          <label>Base annual spending<input id="rt-spending" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
-          <label>Additional base annual retirement income<input id="rt-income" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
-          <label>Date of birth<input id="rt-birth-date" type="date"></label>
-          <label>Retirement start date<input id="rt-start-date" type="date" required><span class="assumption-input-note" id="rt-retirement-age-note"></span></label>
-          <label>Plan through age<input id="rt-plan-age" type="number" min="1" max="120" step="1" required></label>
-          <label>Annual pre-retirement contributions<input id="rt-contribution" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
-          <label>Expected nominal growth (%)<input id="rt-return" type="number" min="-97.99" step="0.1" required></label>
-          <label>Annual volatility (%)<input id="rt-volatility" type="number" min="0" step="0.1" required></label>
-          <label>Inflation (%)<input id="rt-inflation" type="number" min="0" step="0.1" required></label>
-          <label>Effective withdrawal tax (%)<input id="rt-tax" type="number" min="0" max="99.99" step="0.1" required></label>
-        </form>
-        <div class="assumption-help" id="rt-contribution-source"></div>
-        <div class="assumption-help" id="rt-growth-source"></div>
-        <div class="assumption-help" id="rt-volatility-source"></div>
-        <div class="assumption-help">Base spending applies from retirement when no dated spending rows are entered. Additional base income applies from retirement alongside dated income rows. Once benefit timing is calculated, CPP/OAS is included separately from its selected start dates in the income calculations and wealth forecast; a zero base income does not exclude those benefits. See the combined annual CPP/OAS estimate below. Income is treated as after-tax and inflation-indexed. Withdrawal tax grosses up only the spending gap funded by the portfolio.</div>
-      </section>
-
-      <section class="retirement-panel">
-        <div class="panel-title">Starting withdrawal</div>
-        <div class="panel-note" id="rt-withdrawal-basis">Calculated at the retirement start date, including income streams active on that date.</div>
-        <div class="metric-grid">
-          <div class="metric"><div class="label">After-tax spending gap</div><div class="metric-value" id="rt-net-gap">—</div></div>
-          <div class="metric"><div class="label">Gross portfolio draw</div><div class="metric-value" id="rt-gross-draw">—</div></div>
-          <div class="metric"><div class="label">Base initial withdrawal rate</div><div class="metric-value" id="rt-withdrawal-rate">—</div></div>
+    <div class="nf-grid retirement-grid">
+      <section class="nf-panel nf-span-5 rt-inputs" aria-labelledby="rt-assumptions-title">
+        <div class="nf-panel-head">
+          <div>
+            <h2 class="nf-panel-title" id="rt-assumptions-title">Assumptions</h2>
+            <p class="nf-note rt-panel-note">Values are saved in this browser. Percentages are annual rates.</p>
+          </div>
         </div>
-        <div class="benefit-calculator" aria-labelledby="rt-benefit-title">
-          <div class="benefit-heading">
-            <div class="panel-title" id="rt-benefit-title">CPP + OAS estimate</div>
-            <div class="panel-note" id="rt-income-source">Add a date of birth to calculate the estimate.</div>
+        <form class="assumption-grid" id="rt-form">
+          <fieldset class="rt-group">
+            <legend class="rt-group-title">Portfolio and spending</legend>
+            <div class="rt-fields">
+              <label class="nf-field"><span class="nf-field-label">Starting portfolio</span><input class="nf-input" id="rt-portfolio" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
+              <label class="nf-field"><span class="nf-field-label">Base annual spending</span><input class="nf-input" id="rt-spending" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
+              <label class="nf-field"><span class="nf-field-label">Additional base annual retirement income</span><input class="nf-input" id="rt-income" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
+              <label class="nf-field"><span class="nf-field-label">Annual pre-retirement contributions</span><input class="nf-input" id="rt-contribution" type="text" inputmode="decimal" autocomplete="off" data-money required></label>
+            </div>
+          </fieldset>
+          <fieldset class="rt-group">
+            <legend class="rt-group-title">Timing</legend>
+            <div class="rt-fields">
+              <label class="nf-field"><span class="nf-field-label">Date of birth</span><input class="nf-input" id="rt-birth-date" type="date"></label>
+              <label class="nf-field"><span class="nf-field-label">Retirement start date</span><input class="nf-input" id="rt-start-date" type="date" required><span class="assumption-input-note" id="rt-retirement-age-note"></span></label>
+              <label class="nf-field"><span class="nf-field-label">Plan through age</span><input class="nf-input" id="rt-plan-age" type="number" min="1" max="120" step="1" required></label>
+            </div>
+          </fieldset>
+          <fieldset class="rt-group">
+            <legend class="rt-group-title">Market</legend>
+            <div class="rt-fields">
+              <label class="nf-field"><span class="nf-field-label">Expected nominal growth (%)</span><input class="nf-input" id="rt-return" type="number" min="-97.99" step="0.1" required></label>
+              <label class="nf-field"><span class="nf-field-label">Annual volatility (%)</span><input class="nf-input" id="rt-volatility" type="number" min="0" step="0.1" required></label>
+              <label class="nf-field"><span class="nf-field-label">Inflation (%)</span><input class="nf-input" id="rt-inflation" type="number" min="0" step="0.1" required></label>
+            </div>
+          </fieldset>
+          <fieldset class="rt-group">
+            <legend class="rt-group-title">Tax</legend>
+            <div class="rt-fields">
+              <label class="nf-field"><span class="nf-field-label">Effective withdrawal tax (%)</span><input class="nf-input" id="rt-tax" type="number" min="0" max="99.99" step="0.1" required></label>
+            </div>
+          </fieldset>
+        </form>
+
+        <details class="nf-disclosure rt-help">
+          <summary>How these inputs are used</summary>
+          <div class="nf-disclosure-body">
+            <p class="assumption-help" id="rt-contribution-source"></p>
+            <p class="assumption-help" id="rt-growth-source"></p>
+            <p class="assumption-help" id="rt-volatility-source"></p>
+            <p class="assumption-help">Base spending applies from retirement when no dated spending rows are entered. Additional base income applies from retirement alongside dated income rows. Once benefit timing is calculated, CPP/OAS is included separately from its selected start dates in the income calculations and wealth forecast; a zero base income does not exclude those benefits. See the combined annual CPP/OAS estimate below. Income is treated as after-tax and inflation-indexed. Withdrawal tax grosses up only the spending gap funded by the portfolio.</p>
           </div>
-          <div class="benefit-section">
-            <div class="benefit-name">CPP</div>
-            <label class="benefit-row"><span>Age-65 monthly basis</span><input id="rt-cpp-basis" type="text" inputmode="decimal" autocomplete="off" data-benefit-field="cppBasis"></label>
-            <div class="benefit-row"><span>Timing adjustment</span><strong id="rt-cpp-adjustment">—</strong></div>
-            <label class="benefit-row"><span>Benefit starts</span><span class="benefit-control"><input id="rt-cpp-start" type="date" data-benefit-field="cppStart"><small id="rt-cpp-start-age"></small></span></label>
-            <div class="benefit-row benefit-result"><span>Estimated monthly CPP</span><strong id="rt-cpp-monthly">—</strong></div>
-          </div>
-          <div class="benefit-section">
-            <div class="benefit-name">OAS</div>
-            <label class="benefit-row"><span>Age-65 monthly basis</span><input id="rt-oas-basis" type="text" inputmode="decimal" autocomplete="off" data-benefit-field="oasBasis"></label>
-            <div class="benefit-row"><span>Timing adjustment</span><strong id="rt-oas-adjustment">—</strong></div>
-            <label class="benefit-row"><span>Benefit starts</span><span class="benefit-control"><input id="rt-oas-start" type="date" data-benefit-field="oasStart"><small id="rt-oas-start-age"></small></span></label>
-            <div class="benefit-row benefit-result"><span>Estimated monthly OAS</span><strong id="rt-oas-monthly">—</strong></div>
+        </details>
+
+        <section class="rt-group benefit-calculator" aria-labelledby="rt-benefit-title">
+          <h3 class="rt-group-title" id="rt-benefit-title">CPP + OAS estimate</h3>
+          <p class="nf-note rt-group-note" id="rt-income-source">Add a date of birth to calculate the estimate.</p>
+          <div class="benefit-columns">
+            <div class="benefit-section">
+              <h4 class="benefit-name">CPP</h4>
+              <label class="nf-field"><span class="nf-field-label">Age-65 monthly basis</span><input class="nf-input" id="rt-cpp-basis" type="text" inputmode="decimal" autocomplete="off" data-benefit-field="cppBasis"></label>
+              <label class="nf-field"><span class="nf-field-label">Benefit starts</span><input class="nf-input" id="rt-cpp-start" type="date" data-benefit-field="cppStart"><small class="assumption-input-note" id="rt-cpp-start-age"></small></label>
+              <dl class="benefit-results">
+                <div class="benefit-row"><dt>Timing adjustment</dt><dd id="rt-cpp-adjustment">—</dd></div>
+                <div class="benefit-row benefit-result"><dt>Estimated monthly CPP</dt><dd id="rt-cpp-monthly">—</dd></div>
+              </dl>
+            </div>
+            <div class="benefit-section">
+              <h4 class="benefit-name">OAS</h4>
+              <label class="nf-field"><span class="nf-field-label">Age-65 monthly basis</span><input class="nf-input" id="rt-oas-basis" type="text" inputmode="decimal" autocomplete="off" data-benefit-field="oasBasis"></label>
+              <label class="nf-field"><span class="nf-field-label">Benefit starts</span><input class="nf-input" id="rt-oas-start" type="date" data-benefit-field="oasStart"><small class="assumption-input-note" id="rt-oas-start-age"></small></label>
+              <dl class="benefit-results">
+                <div class="benefit-row"><dt>Timing adjustment</dt><dd id="rt-oas-adjustment">—</dd></div>
+                <div class="benefit-row benefit-result"><dt>Estimated monthly OAS</dt><dd id="rt-oas-monthly">—</dd></div>
+              </dl>
+            </div>
           </div>
           <div class="benefit-total"><span>Combined annual estimate</span><strong id="rt-benefit-annual">—</strong></div>
-        </div>
+        </section>
+
+        <section class="rt-group schedules-panel" aria-labelledby="rt-schedules-title">
+          <h3 class="rt-group-title" id="rt-schedules-title">Scheduled cash flows</h3>
+          <p class="nf-note rt-group-note">Dated income and spending replace the matching base amount. Event amounts are positive for inflows and negative for outflows.</p>
+          <details class="nf-disclosure schedule-card">
+            <summary><span class="schedule-title">Income streams</span><span class="schedule-note">Annual, after-tax amounts</span><span class="nf-badge schedule-count" hidden></span></summary>
+            <div class="nf-disclosure-body schedule-body">
+              <div id="rt-income-streams" class="schedule-rows"></div>
+              <div class="schedule-foot"><span id="rt-income-empty" class="schedule-empty">Using base retirement income.</span><button type="button" class="nf-btn nf-btn--sm schedule-add" data-add-schedule="income">Add</button></div>
+            </div>
+          </details>
+          <details class="nf-disclosure schedule-card">
+            <summary><span class="schedule-title">Spending phases</span><span class="schedule-note">Annual amounts; phases cannot overlap</span><span class="nf-badge schedule-count" hidden></span></summary>
+            <div class="nf-disclosure-body schedule-body">
+              <div id="rt-spending-phases" class="schedule-rows"></div>
+              <div class="schedule-foot"><span id="rt-spending-empty" class="schedule-empty">Using base annual spending.</span><button type="button" class="nf-btn nf-btn--sm schedule-add" data-add-schedule="spending">Add</button></div>
+            </div>
+          </details>
+          <details class="nf-disclosure schedule-card">
+            <summary><span class="schedule-title">One-time events</span><span class="schedule-note">Signed amount in the scheduled month</span><span class="nf-badge schedule-count" hidden></span></summary>
+            <div class="nf-disclosure-body schedule-body">
+              <div id="rt-one-time-events" class="schedule-rows"></div>
+              <div class="schedule-foot"><span id="rt-event-empty" class="schedule-empty">No one-time events.</span><button type="button" class="nf-btn nf-btn--sm schedule-add" data-add-schedule="event">Add</button></div>
+            </div>
+          </details>
+        </section>
+
       </section>
+
+      <div class="nf-span-7 rt-results">
+        <section class="nf-stats probability-cards" aria-label="Monte Carlo results">
+          <div class="nf-stat probability-card success"><span class="nf-stat-label">Plan success</span><span class="nf-stat-value" id="rt-success-probability">—</span><span class="nf-stat-note" id="rt-success-note">Positive through the plan horizon</span></div>
+          <div class="nf-stat probability-card"><span class="nf-stat-label">Ending balance</span><dl class="percentile-list"><div><dt>P10</dt><dd id="rt-ending-p10">—</dd></div><div><dt>P50</dt><dd id="rt-ending-p50">—</dd></div><div><dt>P90</dt><dd id="rt-ending-p90">—</dd></div></dl><span class="nf-stat-note" id="rt-ending-note"></span></div>
+          <div class="nf-stat probability-card"><span class="nf-stat-label">Depletion age among failures</span><dl class="percentile-list"><div><dt>P10</dt><dd id="rt-depletion-p10">—</dd></div><div><dt>P50</dt><dd id="rt-depletion-p50">—</dd></div><div><dt>P90</dt><dd id="rt-depletion-p90">—</dd></div></dl><span class="nf-stat-note" id="rt-depletion-note"></span></div>
+        </section>
+
+        <section class="nf-panel chart-panel" aria-labelledby="rt-chart-title">
+          <div class="nf-panel-head">
+            <div>
+              <h2 class="nf-panel-title" id="rt-chart-title">Monte Carlo portfolio range</h2>
+              <p class="nf-note rt-panel-note">P10, median, and P90 paths across 10,000 reproducible simulations.</p>
+            </div>
+            <label class="zoom-control">Zoom <span class="zoom-value" id="rt-chart-zoom-label">Full</span><input type="range" id="rt-chart-zoom" min="2" max="60" step="1" value="60"></label>
+          </div>
+          <div class="retirement-chart">
+            <canvas id="rt-chart" role="img" aria-label="Monte Carlo portfolio range: P10, median and P90 balance paths"></canvas>
+            <div class="nf-state chart-placeholder">
+              <div class="nf-state-title">No forecast yet</div>
+              <p class="rt-state-text">The range draws once every assumption on the left has a valid value.</p>
+            </div>
+          </div>
+          <p class="nf-note rt-chart-note" id="rt-chart-note">Real balance in today's CAD</p>
+        </section>
+
+        <section class="nf-panel" aria-labelledby="rt-stress-title">
+          <div class="nf-panel-head">
+            <div>
+              <h2 class="nf-panel-title" id="rt-stress-title">Fixed-return stress cases</h2>
+              <p class="nf-note rt-panel-note">Deterministic cases use the expected return plus or minus two percentage points.</p>
+            </div>
+          </div>
+          <div class="nf-stats nf-stats--inset scenario-cards" aria-label="Fixed-return forecast scenarios">
+            <div class="nf-stat scenario-card conservative"><span class="nf-stat-label">Conservative</span><span class="nf-stat-value runway" id="rt-conservative-runway">—</span><span class="nf-stat-note scenario-return" id="rt-conservative-return"></span><span class="nf-stat-note" id="rt-conservative-note"></span></div>
+            <div class="nf-stat scenario-card base"><span class="nf-stat-label">Base</span><span class="nf-stat-value runway" id="rt-base-runway">—</span><span class="nf-stat-note scenario-return" id="rt-base-return"></span><span class="nf-stat-note" id="rt-base-note"></span></div>
+            <div class="nf-stat scenario-card optimistic"><span class="nf-stat-label">Optimistic</span><span class="nf-stat-value runway" id="rt-optimistic-runway">—</span><span class="nf-stat-note scenario-return" id="rt-optimistic-return"></span><span class="nf-stat-note" id="rt-optimistic-note"></span></div>
+          </div>
+        </section>
+
+        <section class="nf-panel" aria-labelledby="rt-withdrawal-title">
+          <div class="nf-panel-head">
+            <div>
+              <h2 class="nf-panel-title" id="rt-withdrawal-title">Starting withdrawal</h2>
+              <p class="nf-note rt-panel-note" id="rt-withdrawal-basis">Calculated at the retirement start date, including income streams active on that date.</p>
+            </div>
+          </div>
+          <div class="nf-stats nf-stats--inset metric-grid">
+            <div class="nf-stat metric"><span class="nf-stat-label">After-tax spending gap</span><span class="nf-stat-value metric-value" id="rt-net-gap">—</span></div>
+            <div class="nf-stat metric"><span class="nf-stat-label">Gross portfolio draw</span><span class="nf-stat-value metric-value" id="rt-gross-draw">—</span></div>
+            <div class="nf-stat metric"><span class="nf-stat-label">Base initial withdrawal rate</span><span class="nf-stat-value metric-value" id="rt-withdrawal-rate">—</span></div>
+          </div>
+        </section>
+      </div>
     </div>
 
-    <section class="retirement-panel schedules-panel">
-      <div class="title-row">
-        <div><div class="panel-title">Scheduled cash flows</div><div class="panel-note">Dated income and spending replace the matching base amount. Event amounts are positive for inflows and negative for outflows.</div></div>
-      </div>
-      <div class="cash-flow-grid">
-        <div class="schedule-card">
-          <div class="schedule-head"><div><div class="schedule-title">Income streams</div><div class="schedule-note">Annual, after-tax amounts</div></div><button type="button" class="schedule-add" data-add-schedule="income">Add</button></div>
-          <div id="rt-income-streams" class="schedule-rows"></div>
-          <div id="rt-income-empty" class="schedule-empty">Using base retirement income.</div>
-        </div>
-        <div class="schedule-card">
-          <div class="schedule-head"><div><div class="schedule-title">Spending phases</div><div class="schedule-note">Annual amounts; phases cannot overlap</div></div><button type="button" class="schedule-add" data-add-schedule="spending">Add</button></div>
-          <div id="rt-spending-phases" class="schedule-rows"></div>
-          <div id="rt-spending-empty" class="schedule-empty">Using base annual spending.</div>
-        </div>
-        <div class="schedule-card">
-          <div class="schedule-head"><div><div class="schedule-title">One-time events</div><div class="schedule-note">Signed amount in the scheduled month</div></div><button type="button" class="schedule-add" data-add-schedule="event">Add</button></div>
-          <div id="rt-one-time-events" class="schedule-rows"></div>
-          <div id="rt-event-empty" class="schedule-empty">No one-time events.</div>
-        </div>
-      </div>
-    </section>
-
-    <section class="probability-cards" aria-label="Monte Carlo results">
-      <div class="probability-card success"><div class="scenario-label">Plan success</div><div class="probability-value" id="rt-success-probability">—</div><div class="scenario-note" id="rt-success-note">Positive through the plan horizon</div></div>
-      <div class="probability-card"><div class="scenario-label">Ending balance</div><div class="percentile-list"><span>P10 <strong id="rt-ending-p10">—</strong></span><span>P50 <strong id="rt-ending-p50">—</strong></span><span>P90 <strong id="rt-ending-p90">—</strong></span></div><div class="scenario-note" id="rt-ending-note"></div></div>
-      <div class="probability-card"><div class="scenario-label">Depletion age among failures</div><div class="percentile-list"><span>P10 <strong id="rt-depletion-p10">—</strong></span><span>P50 <strong id="rt-depletion-p50">—</strong></span><span>P90 <strong id="rt-depletion-p90">—</strong></span></div><div class="scenario-note" id="rt-depletion-note"></div></div>
-    </section>
-
-    <section class="retirement-panel chart-panel">
-      <div class="title-row"><div><div class="panel-title">Monte Carlo portfolio range</div><div class="panel-note">P10, median, and P90 paths across 10,000 reproducible simulations.</div></div><div class="chart-controls"><label class="zoom-control">Zoom <span id="rt-chart-zoom-label">Full</span><input type="range" id="rt-chart-zoom" min="2" max="60" step="1" value="60"></label><div class="panel-note" id="rt-chart-note">Real balance in today's CAD</div></div></div>
-      <div class="retirement-chart"><canvas id="rt-chart"></canvas></div>
-    </section>
-
-    <div class="section-heading"><div class="panel-title">Fixed-return stress cases</div><div class="panel-note">Deterministic cases use the expected return plus or minus two percentage points.</div></div>
-    <section class="scenario-cards" aria-label="Fixed-return forecast scenarios">
-      <div class="scenario-card conservative"><div class="scenario-label">Conservative</div><div class="runway" id="rt-conservative-runway">—</div><div class="scenario-return" id="rt-conservative-return"></div><div class="scenario-note" id="rt-conservative-note"></div></div>
-      <div class="scenario-card base"><div class="scenario-label">Base</div><div class="runway" id="rt-base-runway">—</div><div class="scenario-return" id="rt-base-return"></div><div class="scenario-note" id="rt-base-note"></div></div>
-      <div class="scenario-card optimistic"><div class="scenario-label">Optimistic</div><div class="runway" id="rt-optimistic-runway">—</div><div class="scenario-return" id="rt-optimistic-return"></div><div class="scenario-note" id="rt-optimistic-note"></div></div>
-    </section>
-
-    <div class="retirement-disclaimer">Illustrative planning output, not a guarantee. CPP/OAS uses published average/maximum benefit amounts rather than an individual entitlement; account-specific taxation and withdrawal ordering are not modeled. Income amounts are assumed after tax and all scheduled amounts are expressed in today's dollars.</div>
+    <p class="nf-note retirement-disclaimer">Illustrative planning output, not a guarantee. CPP/OAS uses published average/maximum benefit amounts rather than an individual entitlement; account-specific taxation and withdrawal ordering are not modeled. Income amounts are assumed after tax and all scheduled amounts are expressed in today's dollars.</p>
   </div>
 </section>
 
 <section id="view-journal" class="hub-view view-journal">
-  <div class="shell">
-    <div class="top">
-      <div class="sub" id="workbook-status">Loading…</div>
-      <nav class="tabs" id="tabs">
-        <button data-tab="import" class="active">Import</button>
-        <button data-tab="transfers">Transfers</button>
-        <button data-tab="review">Review</button>
-        <button data-tab="close">Close</button>
-        <button data-tab="post">Post</button>
-        <button data-tab="rules">Rules</button>
-        <button data-tab="accounts">Accounts</button>
-      </nav>
+  <div class="nf-view">
+    <header class="nf-head">
+      <div class="nf-head-text">
+        <h1 class="nf-title">Journal</h1>
+        <div class="nf-status" id="workbook-status" role="status">Loading…</div>
+      </div>
+    </header>
+    <nav class="nf-tabs jn-tabs" id="tabs" aria-label="Journal steps">
+      <button type="button" data-tab="import" class="active" aria-current="page">Import</button>
+      <button type="button" data-tab="transfers">Transfers</button>
+      <button type="button" data-tab="review">Review</button>
+      <button type="button" data-tab="close">Close</button>
+      <button type="button" data-tab="post">Post</button>
+      <button type="button" data-tab="rules">Rules</button>
+      <button type="button" data-tab="accounts">Accounts</button>
+    </nav>
+    <div class="jn-content" id="view">
+      <section class="nf-panel" aria-label="Loading the journal">
+        <div class="nf-state" role="status">
+          <span class="visually-hidden">Loading the journal…</span>
+          <span class="nf-skel jn-skel-wide"></span>
+          <span class="nf-skel jn-skel-mid"></span>
+          <span class="nf-skel jn-skel-short"></span>
+        </div>
+      </section>
     </div>
-    <div id="view"></div>
   </div>
 </section>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+<script src="/assets/chart-theme.js"></script>
 <script src="/assets/combobox.js"></script>
 <script src="/assets/budget.js"></script>
 <script src="/assets/budget-plan.js"></script>
