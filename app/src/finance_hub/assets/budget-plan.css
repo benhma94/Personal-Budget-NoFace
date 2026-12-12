@@ -51,3 +51,17 @@
 @media (max-width: 600px) {
   .view-budget-plan .bp-input { min-width: 92px; padding: 0 var(--space-2xs); }
 }
+
+/* Year totals: tighter padding than the shared stat row, and the three
+   figures stay in one row at every width instead of two by two with Net
+   alone on a mostly empty second row. */
+.view-budget-plan #bp-summary > .nf-stat { padding: var(--space-sm) var(--space-md); }
+@media (max-width: 1050px) {
+  .view-budget-plan #bp-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .view-budget-plan #bp-summary > .nf-stat { border-top: 0; }
+  .view-budget-plan #bp-summary > .nf-stat + .nf-stat { border-left: var(--rule-hair) solid var(--color-rule); }
+}
+@media (max-width: 620px) {
+  .view-budget-plan #bp-summary > .nf-stat { padding: var(--space-xs) var(--space-sm); }
+  .view-budget-plan #bp-summary .nf-stat-value { font-size: var(--text-xl); }
+}

@@ -82,10 +82,10 @@
 .view-retirement .percentile-list > div { min-width: 0; }
 .view-retirement .percentile-list dt { font-size: var(--text-xs); font-weight: 500; color: var(--color-muted); }
 .view-retirement .percentile-list dd { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-@media (min-width: 1051px) {
+@media (min-width: 761px) {
   .view-retirement .probability-cards { grid-template-columns: minmax(0, .7fr) minmax(0, 1.4fr) minmax(0, .9fr); }
 }
-@media (min-width: 1051px) and (max-width: 1300px) {
+@media (min-width: 761px) and (max-width: 1300px) {
   .view-retirement .percentile-list dd { font-size: var(--text-md); }
 }
 
@@ -107,16 +107,46 @@
   .view-retirement .retirement-chart { height: 270px; }
 }
 
-/* One column below the grid breakpoint: the inputs stop being sticky (above)
-   and the results stat row stacks so the percentile figures keep their room. */
+/* Denser figures: tighter padding than the shared stat row so the highlight
+   cards do not leave as much empty space as they fill. */
+.view-retirement .source-cards > .nf-stat, .view-retirement .probability-cards > .nf-stat { padding: var(--space-sm) var(--space-md); }
+
+/* One column below the grid breakpoint, but the stat rows keep sharing a row
+   instead of one wide, mostly empty card per row: the four live inputs and the
+   three Monte Carlo results stay side by side down to 761px, and the scenario
+   and withdrawal figures stay three across. */
 @media (max-width: 1050px) {
-  .view-retirement .probability-cards { grid-template-columns: minmax(0, 1fr); }
-  .view-retirement .probability-cards > .nf-stat:first-child { border-top: 0; }
+  .view-retirement .source-cards > .nf-stat, .view-retirement .probability-cards > .nf-stat { border-top: 0; }
+  .view-retirement .source-cards > .nf-stat + .nf-stat, .view-retirement .probability-cards > .nf-stat + .nf-stat { border-left: var(--rule-hair) solid var(--color-rule); }
+  .view-retirement .source-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .view-retirement .scenario-cards, .view-retirement .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .view-retirement .scenario-cards > .nf-stat, .view-retirement .metric-grid > .nf-stat { border-top: 0; }
+  .view-retirement .scenario-cards > .nf-stat + .nf-stat, .view-retirement .metric-grid > .nf-stat + .nf-stat { border-left: var(--rule-hair) solid var(--color-rule); }
+}
+/* Narrow tablets and phones: live inputs two by two; plan success across the
+   top with ending balance and depletion age side by side below it. */
+@media (max-width: 760px) {
+  .view-retirement .source-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .view-retirement .source-cards > .nf-stat:nth-child(3) { border-left: 0; }
+  .view-retirement .source-cards > .nf-stat:nth-child(n+3) { border-top: var(--rule-hair) solid var(--color-rule); }
+  .view-retirement .probability-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .view-retirement .probability-cards > .nf-stat:first-child { grid-column: 1 / -1; }
+  .view-retirement .probability-cards > .nf-stat:nth-child(2) { border-left: 0; }
+  .view-retirement .probability-cards > .nf-stat:nth-child(n+2) { border-top: var(--rule-hair) solid var(--color-rule); }
+}
+@media (max-width: 620px) {
+  .view-retirement .source-cards > .nf-stat, .view-retirement .probability-cards > .nf-stat { padding: var(--space-xs) var(--space-sm); }
+  .view-retirement .metric-grid > .nf-stat { padding-inline: var(--space-sm); }
+  .view-retirement .source-cards .nf-stat-value, .view-retirement .probability-cards .nf-stat-value, .view-retirement .metric-grid .nf-stat-value { font-size: var(--text-xl); }
 }
 @media (max-width: 520px) {
   .view-retirement .rt-fields, .view-retirement .benefit-columns, .view-retirement .schedule-fields { grid-template-columns: minmax(0, 1fr); }
-  .view-retirement .scenario-cards, .view-retirement .metric-grid { grid-template-columns: minmax(0, 1fr); }
-  .view-retirement .scenario-cards > .nf-stat:nth-child(2), .view-retirement .metric-grid > .nf-stat:nth-child(2) { border-top: var(--rule-hair) solid var(--color-rule); }
+  .view-retirement .scenario-cards { grid-template-columns: minmax(0, 1fr); }
+  .view-retirement .scenario-cards > .nf-stat { padding-block: var(--space-xs); }
+  .view-retirement .scenario-cards > .nf-stat + .nf-stat { border-left: 0; border-top: var(--rule-hair) solid var(--color-rule); }
   .view-retirement .retirement-chart { height: 240px; }
-  .view-retirement .percentile-list { grid-template-columns: minmax(0, 1fr); }
+  /* One percentile per line, label left and figure right */
+  .view-retirement .percentile-list { grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); }
+  .view-retirement .percentile-list > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-xs); }
+  .view-retirement .percentile-list dd { font-size: var(--text-md); }
 }
