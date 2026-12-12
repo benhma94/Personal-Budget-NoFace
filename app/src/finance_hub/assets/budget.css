@@ -19,6 +19,10 @@
 .view-budget .rate-basis { color: var(--color-muted); font-size: var(--text-sm); }
 .view-budget .nf-stat .nf-stat-label, .view-budget .nf-stat .nf-stat-value, .view-budget .nf-stat .nf-stat-note { display: block; }
 .view-budget .drill-trigger:hover .nf-stat-label { color: var(--color-ink-2); }
+/* Denser figures: tighter padding than the shared stat row so the Report's six
+   figures do not leave as much empty space as they fill. */
+.view-budget .nf-stats > .nf-stat, .view-budget .income-source { padding: var(--space-sm) var(--space-md); }
+.view-budget .income-combined { padding: var(--space-2xs) var(--space-md) var(--space-xs); }
 
 /* Category detail */
 .view-budget .category-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
@@ -91,16 +95,27 @@
 .view-budget .tx-footer { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); padding: var(--space-sm) var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); color: var(--color-muted); font-size: var(--text-sm); }
 .view-budget .tx-pager { display: flex; gap: var(--space-xs); }
 
+/* Narrower screens: the income pair takes the first row and the other four
+   figures share one row of four (two rows of two on phones), instead of one
+   wide, mostly empty card per row. Children: 1 income card, 2 spending,
+   3 surplus, 4 savings rate, 5 net worth. */
 @media (max-width: 1050px) {
-  .view-budget .nf-stats > .income-card { grid-column: 1 / -1; }
+  .view-budget .nf-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .view-budget .nf-stats > .income-card { grid-column: 1 / -1; border-bottom: var(--rule-hair) solid var(--color-rule); }
+  .view-budget .nf-stats > .nf-stat { border-top: 0; }
   .view-budget .nf-stats > .income-card + .nf-stat { border-left: 0; }
-  .view-budget .nf-stats > .income-card { border-bottom: var(--rule-hair) solid var(--color-rule); }
+  .view-budget .nf-stats > .nf-stat + .nf-stat { border-left: var(--rule-hair) solid var(--color-rule); }
+}
+@media (max-width: 760px) {
+  .view-budget .nf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .view-budget .nf-stats > .nf-stat:nth-child(4) { border-left: 0; }
+  .view-budget .nf-stats > .nf-stat:nth-child(n+4) { border-top: var(--rule-hair) solid var(--color-rule); }
 }
 @media (max-width: 620px) {
   .view-budget .nf-controls { width: 100%; }
-  .view-budget .nf-stats { grid-template-columns: minmax(0, 1fr); }
-  .view-budget .income-sources { grid-template-columns: minmax(0, 1fr); }
-  .view-budget .income-source + .income-source { border-left: 0; border-top: var(--rule-hair) solid var(--color-rule); }
+  .view-budget .nf-stats > .nf-stat, .view-budget .income-source { padding: var(--space-xs) var(--space-sm); }
+  .view-budget .income-combined { padding-inline: var(--space-sm); }
+  .view-budget .nf-stat .nf-stat-value { font-size: var(--text-xl); }
   .view-budget .accounts { grid-template-columns: minmax(0, 1fr); }
   .view-budget .chart { height: 240px; }
   .view-budget .nf-table th.of-budget, .view-budget .nf-table td.of-budget { display: none; }
