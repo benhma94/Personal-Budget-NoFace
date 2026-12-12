@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.13 — 2026-12-12
+
+Version 0.1.12 → 0.1.13.
+
+- Tighten Report tab highlight cards
+- docs: drop private design.md reference from DEVELOPMENT.md
+
+Drafted from commit messages by the publish workflow.
+
 ## 0.1.12 — 2026-12-11
 
 Version 0.1.11 → 0.1.12.
