@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.14 — 2026-12-12
+
+Version 0.1.13 → 0.1.14.
+
+- Tighten Portfolio, Retirement and Budget highlight cards
+
+Drafted from commit messages by the publish workflow.
+
 ## 0.1.13 — 2026-12-12
 
 Version 0.1.12 → 0.1.13.
