@@ -16,6 +16,11 @@ window.HubBudgetPlan = (() => {
   let saving = false;
   let requestSequence = 0;
   let saveSequence = 0;
+  let impactTimer = null;
+  let impactSequence = 0;
+  let scenarios = [];
+  const RETIREMENT_STORAGE_KEY = 'financeHub.retirement.v3';
+  const SIGNED_MONEY = new Intl.NumberFormat('en-CA', {style: 'currency', currency: 'CAD', maximumFractionDigits: 0, signDisplay: 'exceptZero'});
 
   // This view owns its toast because journal.js keeps its helper private.
   function toast(message, ok) {
@@ -239,6 +244,234 @@ window.HubBudgetPlan = (() => {
     oldRows.forEach(row => row.remove());
   }
 
+  // ------------------------------------------------ retirement impact --
+  // A change is measured against what the cell held before editing: its
+  // saved value, or the trend suggestion the retirement baseline already
+  // reflects when the cell is blank.
+  function budgetChanges() {
+    const changes = {};
+    if (!plan) return changes;
+    for (const category of Object.keys(staged)) {
+      if (!plan.cells[category]) continue;
+      let delta = 0;
+      for (const month of Object.keys(staged[category])) {
+        const cell = plan.cells[category][month];
+        const before = cell.saved != null ? cell.saved : (cell.suggested != null ? cell.suggested : 0);
+        delta += staged[category][month] - before;
+      }
+      if (Math.abs(delta) >= 0.005) changes[category] = Math.round(delta * 100) / 100;
+    }
+    return changes;
+  }
+
+  function stagedCells() {
+    const cells = {};
+    for (const category of Object.keys(staged)) {
+      const months = Object.keys(staged[category]);
+      if (months.length) cells[category] = Object.fromEntries(months.map(month => [month, staged[category][month]]));
+    }
+    return cells;
+  }
+
+  function savedRetirementInputs() {
+    try {
+      const value = JSON.parse(localStorage.getItem(RETIREMENT_STORAGE_KEY));
+      return value && typeof value === 'object' ? value : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function monthYear(value) {
+    if (!value) return 'Not within 45 years';
+    return new Date(value + 'T00:00:00').toLocaleDateString('en-CA', {year: 'numeric', month: 'short'});
+  }
+
+  function pct(value) {
+    return value == null ? '—' : (value * 100).toFixed(1) + '%';
+  }
+
+  function signedClass(value) {
+    if (!value) return 'nf-stat-value';
+    return 'nf-stat-value ' + (value > 0 ? 'nf-gain' : 'nf-loss');
+  }
+
+  function readyNote(months, data) {
+    const age = data.scenario.ready_age != null ? ` · age ${Math.floor(data.scenario.ready_age)}` : '';
+    if (months == null || months === 0) {
+      return (data.baseline.ready_date === data.scenario.ready_date ? 'No change' : `Was ${monthYear(data.baseline.ready_date)}`) + age;
+    }
+    const size = Math.abs(months);
+    const span = size >= 12 ? `${Math.floor(size / 12)} yr${size % 12 ? ` ${size % 12} mo` : ''}` : `${size} mo`;
+    return `${span} ${months < 0 ? 'sooner' : 'later'} than ${monthYear(data.baseline.ready_date)}${age}`;
+  }
+
+  function renderImpact(data) {
+    const changes = data.changes;
+    const changed = Object.keys(budgetChanges()).length > 0;
+    $('bp-impact-savings').textContent = SIGNED_MONEY.format(changes.annual_savings_change);
+    $('bp-impact-savings').className = signedClass(changes.annual_savings_change);
+    $('bp-impact-spending').textContent = data.carry_into_retirement
+      ? `Retirement spending ${SIGNED_MONEY.format(changes.annual_spending_change)} a year`
+      : 'Retirement spending unchanged';
+    const successDelta = data.delta.success_probability;
+    $('bp-impact-success').textContent = pct(data.scenario.success_probability);
+    $('bp-impact-success').className = signedClass(Math.abs(successDelta) < 0.0005 ? 0 : successDelta);
+    $('bp-impact-success-note').textContent = Math.abs(successDelta) < 0.0005
+      ? `No change · retiring ${monthYear(data.scenario.retirement_start_date)}`
+      : `${successDelta > 0 ? '+' : '−'}${Math.abs(successDelta * 100).toFixed(1)} pts from ${pct(data.baseline.success_probability)}`;
+    const target = Math.round(data.target_success * 100);
+    $('bp-impact-ready-label').textContent = `Ready at ${target}% odds`;
+    if (data.scenario.ready_pending) {
+      if ($('bp-impact-ready').textContent === '—') $('bp-impact-ready').textContent = 'Calculating…';
+      $('bp-impact-note').textContent = Object.keys(budgetChanges()).length
+        ? 'Your unsaved edits compared with the plan on the Retirement tab.'
+        : 'Edit a budget cell to see how it moves your retirement plan.';
+      return;
+    }
+    $('bp-impact-ready').textContent = monthYear(data.scenario.ready_date);
+    const months = data.delta.ready_months;
+    $('bp-impact-ready').className = signedClass(months ? -months : 0);
+    $('bp-impact-ready-note').textContent = readyNote(months, data);
+    $('bp-impact-note').textContent = changed
+      ? 'Your unsaved edits compared with the plan on the Retirement tab.'
+      : 'Edit a budget cell to see how it moves your retirement plan.';
+  }
+
+  function scheduleImpact() {
+    clearTimeout(impactTimer);
+    impactTimer = setTimeout(updateImpact, 400);
+  }
+
+  async function requestImpact(includeReady) {
+    const response = await fetch('/api/budget-link/impact', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        saved_inputs: savedRetirementInputs(),
+        budget_changes: budgetChanges(),
+        carry_into_retirement: $('bp-carry').checked,
+        include_ready: includeReady,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Unable to estimate the retirement impact.');
+    return data;
+  }
+
+  // Odds take one forecast and arrive first; the ready date needs a search of
+  // several forecasts, so it follows in a second request.
+  async function updateImpact() {
+    clearTimeout(impactTimer);
+    if (!plan) return;
+    const sequence = ++impactSequence;
+    $('bp-impact').setAttribute('aria-busy', 'true');
+    $('bp-impact').classList.add('is-loading');
+    try {
+      const quick = await requestImpact(false);
+      if (sequence !== impactSequence) return;
+      renderImpact(quick);
+      $('bp-impact').classList.remove('is-loading');
+      $('bp-impact').classList.add('is-loading-ready');
+      $('bp-impact-ready-note').textContent = 'Searching for the earliest date…';
+      const full = await requestImpact(true);
+      if (sequence !== impactSequence) return;
+      renderImpact(full);
+    } catch (error) {
+      if (sequence !== impactSequence) return;
+      for (const id of ['bp-impact-savings', 'bp-impact-success', 'bp-impact-ready']) $(id).textContent = '—';
+      for (const id of ['bp-impact-spending', 'bp-impact-success-note', 'bp-impact-ready-note']) $(id).textContent = '';
+      $('bp-impact-note').textContent = error.message;
+    } finally {
+      if (sequence === impactSequence) {
+        $('bp-impact').removeAttribute('aria-busy');
+        $('bp-impact').classList.remove('is-loading', 'is-loading-ready');
+      }
+    }
+  }
+
+  function renderScenarioOptions() {
+    const select = $('bp-scenario-load');
+    select.innerHTML = '<option value="">Load scenario…</option>' + scenarios.map(row =>
+      `<option value="${escapeHtml(row.name)}">${escapeHtml(row.name)}${row.year ? ` (${row.year})` : ''}</option>`
+    ).join('');
+    select.disabled = !scenarios.length;
+  }
+
+  async function loadScenarios() {
+    try {
+      const response = await fetch('/api/scenarios');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Unable to load scenarios.');
+      scenarios = data.scenarios || [];
+    } catch (error) {
+      scenarios = [];
+    }
+    renderScenarioOptions();
+  }
+
+  async function saveScenario() {
+    if (!plan) return;
+    const name = $('bp-scenario-name').value.trim();
+    if (!name) {
+      toast('Name the scenario first.', false);
+      $('bp-scenario-name').focus();
+      return;
+    }
+    const changes = budgetChanges();
+    if (!Object.keys(changes).length) {
+      toast('Edit at least one budget cell before saving a scenario.', false);
+      return;
+    }
+    const button = $('bp-scenario-save');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/scenarios', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          name, year, budget_changes: changes, cells: stagedCells(),
+          carry_into_retirement: $('bp-carry').checked,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Unable to save the scenario.');
+      $('bp-scenario-name').value = '';
+      await loadScenarios();
+      toast(`Saved scenario “${data.name}”. Compare it on the Retirement tab.`, true);
+    } catch (error) {
+      toast(error.message, false);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function applyScenario(name) {
+    const scenario = scenarios.find(row => row.name === name);
+    if (!scenario || saving) return;
+    if (!confirmDiscardIfDirty()) { renderScenarioOptions(); return; }
+    if (scenario.year && scenario.year !== year) {
+      year = scenario.year;
+      staged = {};
+      invalid = {};
+      if (!await load()) return;
+    }
+    staged = {};
+    invalid = {};
+    for (const [category, months] of Object.entries(scenario.cells || {})) {
+      if (!plan.cells[category]) continue;
+      staged[category] = {};
+      for (const [month, value] of Object.entries(months)) {
+        if (plan.cells[category][month]) staged[category][month] = value;
+      }
+    }
+    $('bp-carry').checked = scenario.carry_into_retirement !== false;
+    $('bp-scenario-name').value = scenario.name;
+    render();
+    renderScenarioOptions();
+    toast(`Loaded “${scenario.name}” as unsaved edits.`, true);
+  }
+
   function render() {
     if (!plan) return;
     $('bp-year-label').textContent = String(year);
@@ -247,6 +480,7 @@ window.HubBudgetPlan = (() => {
     $('bp-table').innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
     updateUnsavedIndicator();
     updateSummary();
+    scheduleImpact();
   }
 
   function fillBlanksWithSuggestions() {
@@ -401,6 +635,7 @@ window.HubBudgetPlan = (() => {
       updateRowTotal(input);
       updateMonthTotals();
       updateSummary();
+      scheduleImpact();
     });
     $('bp-table').addEventListener('focusout', event => {
       const input = event.target.closest('input[data-category][data-month]');
@@ -410,11 +645,30 @@ window.HubBudgetPlan = (() => {
     $('bp-next-year').addEventListener('click', () => changeYear(1));
     $('bp-fill-suggestions').addEventListener('click', fillBlanksWithSuggestions);
     $('bp-save').addEventListener('click', save);
+    $('bp-carry').addEventListener('change', updateImpact);
+    $('bp-scenario-save').addEventListener('click', saveScenario);
+    $('bp-scenario-name').addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); saveScenario(); }
+    });
+    $('bp-scenario-load').addEventListener('change', event => {
+      if (event.target.value) applyScenario(event.target.value);
+    });
   }
 
   async function init() {
     if (!wired) { wire(); wired = true; }
     if (saving) return;
+    const pending = sessionStorage.getItem('financeHub.openScenario');
+    sessionStorage.removeItem('financeHub.openScenario');
+    const scenariosLoaded = loadScenarios();
+    if (pending) {
+      // Opened from the Retirement tab: load the grid first, then the scenario.
+      if (year === null) year = new Date().getFullYear();
+      await load();
+      await scenariosLoaded;
+      await applyScenario(pending);
+      return;
+    }
     if (year === null) {
       year = new Date().getFullYear();
       const loaded = await load();

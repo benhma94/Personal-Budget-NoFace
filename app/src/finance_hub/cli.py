@@ -21,6 +21,9 @@ def _parser() -> argparse.ArgumentParser:
                          help="cached portfolio dashboard payload written by portfolio-tracker")
     parser.add_argument("--db", type=Path, default=Path("data/journal_entry.sqlite"),
                          help="local SQLite store for imported transactions and rules")
+    parser.add_argument("--scenarios", type=Path, default=None,
+                         help="local JSON file for saved budget scenarios "
+                         "(default: budget_scenarios.json beside the portfolio payload)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="don't auto-open a browser tab")
@@ -40,5 +43,6 @@ def main(argv: list[str] | None = None) -> int:
         host=args.host,
         port=args.port,
         open_browser=not args.no_browser,
+        scenarios_path=args.scenarios,
     )
     return 0

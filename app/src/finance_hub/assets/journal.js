@@ -99,7 +99,7 @@ function restoreViewPosition(pos){
 
 const State={
   tab:'import', accounts:[], kinds:{}, transactions:[], rules:[], suggestedTransfers:[],
-  reviewSort:{col:'txn_date',dir:1}, reviewSelection:new Set(), reviewFilter:{status:'open',account:'',q:''},
+  reviewSort:{col:'txn_date',dir:1}, reviewSelection:new Set(), reviewFilter:{status:'open',account:'',q:''}, reviewBar:0.85,
   pendingMapping:null, importLog:[], postingDate:new Date().toISOString().slice(0,10), preview:null,
   closeMonth:currentMonth(), closeData:null, closeInputs:null, closeDirty:false,
   batches:[], expandedBatch:null, batchLines:null, editingRow:null,
@@ -386,12 +386,16 @@ function reviewRows(){
   const f=State.reviewFilter;
   return State.transactions.filter(t=>{
     if(f.status==='open'&&!['new','categorized'].includes(t.status))return false;
-    if(f.status!=='open'&&f.status&&t.status!==f.status)return false;
+    if(f.status==='confident'&&!isConfidentGuess(t))return false;
+    if(!['open','confident'].includes(f.status)&&f.status&&t.status!==f.status)return false;
     if(f.account&&t.account!==f.account)return false;
     if(f.q&&!(`${t.description} ${t.note||''}`.toLowerCase().includes(f.q.toLowerCase())))return false;
     return true;
   }).sort((a,b)=>{
-    const {col,dir}=State.reviewSort; const av=a[col],bv=b[col];
+    const {col,dir}=State.reviewSort;
+    // Status sorts by guess confidence; confirmed and unguessed rows sink.
+    const key=t=>col==='confidence'?(isGuess(t)?t.confidence:-1):t[col];
+    const av=key(a),bv=key(b);
     if(av===bv)return 0; return (av>bv?1:-1)*dir;
   });
 }
@@ -400,6 +404,13 @@ function reviewRows(){
 // separately: an edit inside the table (sort, select, categorize, ignore)
 // only needs to repaint the table via repaintReviewTable(), so the search
 // box and other filter inputs are never destroyed and recreated mid-use.
+// A guess is a category the categorizer pre-filled on a row still awaiting
+// review; its confidence (0-1) decides whether the queue offers it for bulk accept.
+function isGuess(t){return t.status==='new'&&!!t.category}
+function isConfidentGuess(t){return isGuess(t)&&(t.confidence||0)>=State.reviewBar}
+const pct=v=>`${Math.round((v||0)*100)}%`;
+function confidenceLevel(v){return v>=0.85?'high':v>=0.7?'medium':'low'}
+
 function renderReview(){
   return `<section class="nf-stats" id="rv-stats" aria-label="Review summary">${reviewStatsHtml()}</section>
   <section class="nf-panel">
@@ -412,13 +423,14 @@ function renderReview(){
 // the summary doesn't jump while the user narrows the table.
 function reviewStatsHtml(){
   const fresh=State.transactions.filter(t=>t.status==='new');
-  const suggested=fresh.filter(t=>t.category).length;
+  const guessed=fresh.filter(t=>t.category).length;
+  const confident=fresh.filter(isConfidentGuess).length;
   const pairs=Math.floor(State.transactions.filter(t=>t.status==='transfer').length/2);
   const stat=(label,value,note)=>`<div class="nf-stat"><div class="nf-stat-label">${label}</div><div class="nf-stat-value">${value}</div>${note?`<div class="nf-stat-note">${note}</div>`:''}</div>`;
   return stat('To review',fresh.length,'')
-    +stat('Suggested by rules',suggested,'Confirm in the table')
+    +stat('Confident guesses',confident,`${pct(State.reviewBar)} or higher, ready to accept`)
     +stat('Matched transfers',pairs,'Confirmed pairs')
-    +stat('Uncategorized',fresh.length-suggested,'');
+    +stat('No guess yet',fresh.length-guessed,'Categorize one and similar rows learn from it');
 }
 
 function renderReviewFilters(){
@@ -428,6 +440,7 @@ function renderReviewFilters(){
       <div class="rv-filters">
         <select id="rv-status" class="nf-input" aria-label="Status">
           <option value="open" ${State.reviewFilter.status==='open'?'selected':''}>New + suggested</option>
+          <option value="confident" ${State.reviewFilter.status==='confident'?'selected':''}>Confident guesses</option>
           <option value="categorized" ${State.reviewFilter.status==='categorized'?'selected':''}>Confirmed</option>
           <option value="ignored" ${State.reviewFilter.status==='ignored'?'selected':''}>Ignored</option>
           <option value="posted" ${State.reviewFilter.status==='posted'?'selected':''}>Posted</option>
@@ -437,14 +450,27 @@ function renderReviewFilters(){
         <input type="search" id="rv-search" class="nf-input" aria-label="Search" placeholder="Search description or note" value="${esc(State.reviewFilter.q)}">
       </div>
     </div>
+    <div class="rv-queue" id="rv-queue">${reviewQueueHtml()}</div>
     <div class="rv-bulk">
       <span class="nf-label rv-bulk-label">Selected rows</span>
       ${accountInput('id="rv-bulk-category" class="nf-input" aria-label="Category for selected rows"','')}
       <input type="text" id="rv-bulk-note" class="nf-input jn-note-input" aria-label="Note for selected rows" placeholder="Note">
-      <button type="button" class="nf-btn nf-btn--primary" id="rv-apply">Apply to selected</button>
+      <button type="button" class="nf-btn" id="rv-apply">Apply to selected</button>
       <button type="button" class="nf-btn" id="rv-ignore">Ignore selected</button>
       <button type="button" class="nf-btn" id="rv-unignore">Unignore selected</button>
     </div>`;
+}
+
+// The review queue: every guess at or above the bar, among the rows the
+// filters show, accepted in one step. Each row keeps its own category.
+function queueRows(){return reviewRows().filter(isConfidentGuess)}
+function reviewQueueHtml(){
+  const n=queueRows().length;
+  const seg=[[0.85,'85%+'],[0.7,'70%+']].map(([v,l])=>`<button type="button" data-bar="${v}" aria-pressed="${State.reviewBar===v}">${l}</button>`).join('');
+  return `<div class="rv-queue-text"><span class="nf-label">Review queue</span>
+      <span class="nf-note">${n?`${n} ${n===1?'guess is':'guesses are'} at ${pct(State.reviewBar)} confidence or higher. Each keeps its own category.`:`No guesses at ${pct(State.reviewBar)} or higher in this view.`}</span></div>
+    <div class="nf-seg" role="group" aria-label="Confidence bar">${seg}</div>
+    <button type="button" class="nf-btn nf-btn--primary" id="rv-accept" ${n?'':'disabled'}>${n?`Accept ${n}`:'Accept'}</button>`;
 }
 
 const STATUS_LABELS={new:'New',categorized:'Categorized',ignored:'Ignored',posted:'Posted',transfer:'Transfer'};
@@ -458,14 +484,14 @@ function reviewTableHtml(){
     <table class="nf-table">
       <thead><tr><th class="jn-check-col"><input type="checkbox" id="rv-select-all" aria-label="Select all rows"></th>
         ${cols.map(([c,l])=>`<th data-col="${c}" aria-sort="${sortAttr(c)}"${c==='amount'?' class="num"':''}><button type="button" class="jn-sort">${l}</button></th>`).join('')}
-        <th>Status</th></tr></thead>
+        <th data-col="confidence" aria-sort="${sortAttr('confidence')}"><button type="button" class="jn-sort">Status</button></th></tr></thead>
       <tbody>${rows.length?rows.map(rowHtml).join(''):'<tr><td colspan="8" class="empty">No transactions match this filter</td></tr>'}</tbody>
     </table>`;
 }
 
 function rowHtml(t){
-  const suggested=t.status==='new'&&t.category;
-  const badge=suggested?'<span class="nf-badge nf-badge--warn">Suggested</span>':`<span class="nf-badge${STATUS_BADGES[t.status]||''}">${esc(STATUS_LABELS[t.status]||t.status)}</span>`;
+  const suggested=isGuess(t);
+  const badge=suggested?`<span class="nf-badge nf-badge--warn">Guess</span><span class="rv-conf">${pct(t.confidence)} ${confidenceLevel(t.confidence||0)}</span>`:`<span class="nf-badge${STATUS_BADGES[t.status]||''}">${esc(STATUS_LABELS[t.status]||t.status)}</span>`;
   const checked=State.reviewSelection.has(t.fingerprint)?'checked':'';
   return `<tr data-fp="${esc(t.fingerprint)}">
     <td><input type="checkbox" class="rv-row-select" aria-label="Select ${esc(t.description)}" ${checked}></td>
@@ -475,7 +501,7 @@ function rowHtml(t){
     <td class="num ${t.amount>0?'nf-gain':''}">${signedMoney(t.amount)}</td>
     <td>${accountInput(`class="rv-category nf-input" aria-label="Category for ${esc(t.description)}"`,t.category)}</td>
     <td><input type="text" class="rv-note nf-input" aria-label="Note for ${esc(t.description)}" value="${esc(t.note||'')}"></td>
-    <td><div class="rv-status-cell">${badge}${suggested?'<button type="button" class="rv-confirm nf-btn nf-btn--sm">Confirm</button>':''}</div></td>
+    <td><div class="rv-status-cell">${badge}${suggested?'<button type="button" class="rv-confirm nf-btn nf-btn--sm">Confirm</button>':''}</div>${suggested&&t.suggest_reason?`<div class="rv-reason nf-note">${esc(t.suggest_reason)}</div>`:''}</td>
   </tr>`;
 }
 
@@ -490,6 +516,8 @@ function repaintReviewTable(){
   wrap.innerHTML=reviewTableHtml();
   const stats=$('#rv-stats');
   if(stats)stats.innerHTML=reviewStatsHtml();
+  const queue=$('#rv-queue');
+  if(queue)queue.innerHTML=reviewQueueHtml();
   wireReviewTable();
   restoreViewPosition(pos);
 }
@@ -500,6 +528,22 @@ function wireReview(){
 }
 
 function wireReviewFilters(){
+  // Delegated: the queue row is repainted with the table.
+  $('#rv-queue').addEventListener('click',async e=>{
+    const bar=e.target.closest('[data-bar]');
+    if(bar){State.reviewBar=+bar.dataset.bar;repaintReviewTable();return}
+    const btn=e.target.closest('#rv-accept');
+    if(!btn||btn.disabled)return;
+    const fingerprints=queueRows().map(t=>t.fingerprint);
+    btn.disabled=true; btn.textContent='Accepting…';
+    try{
+      const res=await api('POST','/api/transactions/accept-suggestions',{min_confidence:State.reviewBar,fingerprints});
+      fingerprints.forEach(fp=>State.reviewSelection.delete(fp));
+      await loadTransactions(); await loadRules();
+      toast(`Accepted ${res.accepted} ${res.accepted===1?'guess':'guesses'}. The rest of the queue has been re-guessed.`,true);
+    }catch(err){toast(err.message,false)}
+    repaintReviewTable();
+  });
   $('#rv-status').addEventListener('change',e=>{State.reviewFilter.status=e.target.value;repaintReviewTable()});
   // Empty means all accounts; half-typed text reverts rather than filtering to nothing.
   $('#rv-account').addEventListener('change',e=>{

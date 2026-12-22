@@ -80,6 +80,12 @@
 .view-journal .rv-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding-block: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
 .view-journal .rv-bulk-label { margin-right: auto; }
 .view-journal .rv-status-cell { display: flex; align-items: center; gap: var(--space-xs); }
+.view-journal .rv-conf { color: var(--color-ink-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.view-journal .nf-table .rv-reason { margin-top: var(--space-3xs); max-width: 32ch; white-space: normal; }
+
+/* Review queue: confident guesses accepted in one step, above the bulk row */
+.view-journal .rv-queue { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding-block: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
+.view-journal .rv-queue-text { display: flex; flex-direction: column; gap: var(--space-3xs); flex: 1 1 260px; min-width: 0; }
 
 /* Month close */
 .view-journal .close-toolbar { align-items: flex-end; margin-bottom: 0; }

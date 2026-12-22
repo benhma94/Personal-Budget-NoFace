@@ -57,6 +57,25 @@
       <div class="nf-stat"><span class="nf-stat-label">Total expenses</span><span class="nf-stat-value" id="bp-total-expenses">—</span></div>
       <div class="nf-stat"><span class="nf-stat-label">Net</span><span class="nf-stat-value" id="bp-net">—</span></div>
     </div>
+    <section class="nf-panel bp-impact" id="bp-impact" aria-labelledby="bp-impact-title">
+      <div class="nf-panel-head">
+        <div>
+          <h2 class="nf-panel-title" id="bp-impact-title">Retirement impact</h2>
+          <p class="nf-note" id="bp-impact-note">Edit a budget cell to see how it moves your retirement plan.</p>
+        </div>
+        <div class="bp-scenario-controls">
+          <label class="bp-carry"><input type="checkbox" id="bp-carry" checked> Carry spending changes into retirement</label>
+          <select class="nf-input bp-scenario-select" id="bp-scenario-load" aria-label="Load a saved scenario"><option value="">Load scenario…</option></select>
+          <input class="nf-input bp-scenario-name" id="bp-scenario-name" type="text" maxlength="60" autocomplete="off" placeholder="Scenario name" aria-label="Scenario name">
+          <button type="button" class="nf-btn" id="bp-scenario-save">Save as scenario</button>
+        </div>
+      </div>
+      <div class="nf-stats nf-stats--inset bp-impact-stats" aria-live="polite">
+        <div class="nf-stat"><span class="nf-stat-label">Yearly savings change</span><span class="nf-stat-value" id="bp-impact-savings">—</span><span class="nf-stat-note" id="bp-impact-spending"></span></div>
+        <div class="nf-stat"><span class="nf-stat-label">Plan success</span><span class="nf-stat-value" id="bp-impact-success">—</span><span class="nf-stat-note" id="bp-impact-success-note"></span></div>
+        <div class="nf-stat"><span class="nf-stat-label" id="bp-impact-ready-label">Ready at 90% odds</span><span class="nf-stat-value" id="bp-impact-ready">—</span><span class="nf-stat-note" id="bp-impact-ready-note"></span></div>
+      </div>
+    </section>
     <section class="nf-panel bp-panel">
       <div class="table-wrap nf-table-wrap">
         <table id="bp-table" class="bp-grid nf-table"></table>
@@ -384,11 +403,19 @@
               <label class="nf-field"><span class="nf-field-label">Inflation (%)</span><input class="nf-input" id="rt-inflation" type="number" min="0" step="0.1" required></label>
             </div>
           </fieldset>
-          <fieldset class="rt-group">
-            <legend class="rt-group-title">Tax</legend>
+          <fieldset class="rt-group rt-tax-group">
+            <legend class="rt-group-title">Tax and accounts</legend>
+            <p class="nf-note rt-group-note" id="rt-tax-mode-note">Add a date of birth to tax each account separately.</p>
             <div class="rt-fields">
-              <label class="nf-field"><span class="nf-field-label">Effective withdrawal tax (%)</span><input class="nf-input" id="rt-tax" type="number" min="0" max="99.99" step="0.1" required></label>
+              <label class="nf-field"><span class="nf-field-label">Province</span><select class="nf-input" id="rt-province" data-tax-field></select></label>
+              <label class="nf-field"><span class="nf-field-label">Withdrawal order</span><select class="nf-input" id="rt-withdrawal-order" data-tax-field></select></label>
+              <label class="nf-field"><span class="nf-field-label">RRSP / RRIF</span><input class="nf-input" id="rt-acct-registered" type="text" inputmode="decimal" autocomplete="off" data-money data-tax-field></label>
+              <label class="nf-field"><span class="nf-field-label">TFSA</span><input class="nf-input" id="rt-acct-tfsa" type="text" inputmode="decimal" autocomplete="off" data-money data-tax-field></label>
+              <label class="nf-field"><span class="nf-field-label">Non-registered</span><input class="nf-input" id="rt-acct-nonreg" type="text" inputmode="decimal" autocomplete="off" data-money data-tax-field></label>
+              <label class="nf-field"><span class="nf-field-label">Non-registered cost base</span><input class="nf-input" id="rt-acct-cost" type="text" inputmode="decimal" autocomplete="off" data-money data-tax-field></label>
+              <label class="nf-field" id="rt-flat-tax-field"><span class="nf-field-label">Flat withdrawal tax (%)</span><input class="nf-input" id="rt-tax" type="number" min="0" max="99.99" step="0.1" required><span class="assumption-input-note">Used only without a date of birth.</span></label>
             </div>
+            <p class="nf-note rt-group-note rt-tax-mix-note" id="rt-tax-mix-note"></p>
           </fieldset>
         </form>
 
@@ -398,7 +425,8 @@
             <p class="assumption-help" id="rt-contribution-source"></p>
             <p class="assumption-help" id="rt-growth-source"></p>
             <p class="assumption-help" id="rt-volatility-source"></p>
-            <p class="assumption-help">Base spending applies from retirement when no dated spending rows are entered. Additional base income applies from retirement alongside dated income rows. Once benefit timing is calculated, CPP/OAS is included separately from its selected start dates in the income calculations and wealth forecast; a zero base income does not exclude those benefits. See the combined annual CPP/OAS estimate below. Income is treated as after-tax and inflation-indexed. Withdrawal tax grosses up only the spending gap funded by the portfolio.</p>
+            <p class="assumption-help">Base spending applies from retirement when no dated spending rows are entered. Additional base income applies from retirement alongside dated income rows. Once benefit timing is calculated, CPP/OAS is included separately from its selected start dates in the income calculations and wealth forecast; a zero base income does not exclude those benefits. See the combined annual CPP/OAS estimate below. Other income rows are treated as after-tax and inflation-indexed.</p>
+            <p class="assumption-help">With a date of birth, CPP and OAS are taxed as income, and each year's tax is worked out from your province's brackets, the basic, age and pension credits, the OAS clawback and RRIF minimums from age 72. Non-registered sales are taxed on half the gain above cost base. The account balances set the mix; the starting portfolio sets the total. Contributions go in at the same mix. Brackets are assumed to rise with inflation, so every figure is in today's dollars.</p>
           </div>
         </details>
 
@@ -506,12 +534,52 @@
             <div class="nf-stat metric"><span class="nf-stat-label">After-tax spending gap</span><span class="nf-stat-value metric-value" id="rt-net-gap">—</span></div>
             <div class="nf-stat metric"><span class="nf-stat-label">Gross portfolio draw</span><span class="nf-stat-value metric-value" id="rt-gross-draw">—</span></div>
             <div class="nf-stat metric"><span class="nf-stat-label">Base initial withdrawal rate</span><span class="nf-stat-value metric-value" id="rt-withdrawal-rate">—</span></div>
+            <div class="nf-stat metric" id="rt-first-tax-card" hidden><span class="nf-stat-label">First-year tax</span><span class="nf-stat-value metric-value" id="rt-first-tax">—</span></div>
+          </div>
+        </section>
+
+        <section class="nf-panel rt-order-panel" aria-labelledby="rt-order-title" id="rt-order-panel" hidden>
+          <div class="nf-panel-head">
+            <div>
+              <h2 class="nf-panel-title" id="rt-order-title">Withdrawal order</h2>
+              <p class="nf-note rt-panel-note" id="rt-order-note">Each order runs on the base return. The one that lasts longest is used above; ties go to the larger after-tax estate.</p>
+            </div>
+          </div>
+          <div class="nf-table-wrap">
+            <table class="nf-table rt-order-table">
+              <thead><tr><th scope="col">Order</th><th scope="col" class="num">Money lasts</th><th scope="col" class="num">Lifetime tax</th><th scope="col" class="num">After-tax estate</th></tr></thead>
+              <tbody id="rt-order-rows"></tbody>
+            </table>
+          </div>
+          <details class="nf-disclosure rt-years">
+            <summary>Tax by year <span class="nf-note" id="rt-years-note"></span></summary>
+            <div class="nf-disclosure-body nf-table-wrap">
+              <table class="nf-table rt-years-table">
+                <thead><tr><th scope="col">Age</th><th scope="col" class="num">Spending</th><th scope="col" class="num">CPP + OAS</th><th scope="col" class="num">RRSP / RRIF</th><th scope="col" class="num">Non-reg</th><th scope="col" class="num">TFSA</th><th scope="col" class="num">Tax</th><th scope="col" class="num">Avg rate</th><th scope="col" class="num">Marginal</th><th scope="col" class="num">Balance</th></tr></thead>
+                <tbody id="rt-years-rows"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+
+        <section class="nf-panel rt-scenarios" aria-labelledby="rt-scenarios-title">
+          <div class="nf-panel-head">
+            <div>
+              <h2 class="nf-panel-title" id="rt-scenarios-title">Budget scenarios</h2>
+              <p class="nf-note rt-panel-note" id="rt-scenarios-note">Saved from the Budget tab and measured against the plan on this page.</p>
+            </div>
+          </div>
+          <div class="nf-table-wrap">
+            <table class="nf-table rt-scenario-table">
+              <thead><tr><th scope="col">Scenario</th><th scope="col" class="num">Savings / yr</th><th scope="col" class="num">Plan success</th><th scope="col" class="num" id="rt-scenarios-ready-head">Ready at 90%</th></tr></thead>
+              <tbody id="rt-scenario-body"><tr><td colspan="4" class="empty">No saved scenarios yet. Edit the Budget tab, then choose Save as scenario.</td></tr></tbody>
+            </table>
           </div>
         </section>
       </div>
     </div>
 
-    <p class="nf-note retirement-disclaimer">Illustrative planning output, not a guarantee. CPP/OAS uses published average/maximum benefit amounts rather than an individual entitlement; account-specific taxation and withdrawal ordering are not modeled. Income amounts are assumed after tax and all scheduled amounts are expressed in today's dollars.</p>
+    <p class="nf-note retirement-disclaimer">Illustrative planning output, not a guarantee. CPP/OAS uses published average/maximum benefit amounts rather than an individual entitlement. Tax uses <span id="rt-tax-year">2026</span> federal and provincial tables for a single filer; pension splitting, dividends, GIS and provincial low-income credits outside Ontario are not modelled. All amounts are in today's dollars.</p>
   </div>
 </section>
 
@@ -553,6 +621,7 @@
 <script src="/assets/budget-plan.js"></script>
 <script src="/assets/portfolio.js"></script>
 <script src="/assets/retirement.js"></script>
+<script src="/assets/scenarios.js"></script>
 <script src="/assets/journal.js"></script>
 <script src="/assets/hub.js"></script>
 </body>

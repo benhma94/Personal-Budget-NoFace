@@ -13,6 +13,8 @@ from typing import Any
 
 import numpy as np
 
+from . import canada_tax, retirement_tax
+
 
 DEFAULT_NOMINAL_RETURN = 0.05
 DEFAULT_INFLATION_RATE = 0.02
@@ -25,6 +27,10 @@ MONTE_CARLO_SIMULATIONS = 10_000
 MONTE_CARLO_SEED = 20260831
 _DAYS_PER_YEAR = 365.2425
 SAVINGS_RATE_WINDOW_MONTHS = 12
+# How a dated income stream is taxed in tax-aware mode. after_tax: cash only
+# (the legacy meaning); taxable: ordinary income; cpp / oas: taxable, and OAS
+# also caps the OAS recovery tax.
+TAX_TREATMENTS = ("after_tax", "taxable", "cpp", "oas")
 
 # Service Canada published rates (canada.ca/en/services/benefits/publicpensions).
 # CPP average is the "average amount for new beneficiaries" at age 65 (April 2026);
@@ -85,6 +91,34 @@ def build_retirement_defaults(
         "total_value": None,
         "share_of_portfolio": None,
     }
+    tax_accounts = {
+        "registered": 0.0,
+        "tfsa": 0.0,
+        "non_registered": 0.0,
+        "non_registered_cost_base": 0.0,
+    }
+    if portfolio_payload:
+        for row in portfolio_payload.get("account_breakdown", []):
+            bucket = _tax_bucket(row.get("account_type"))
+            if bucket is not None:
+                tax_accounts[bucket] += float(row.get("value_cad", 0.0) or 0.0)
+        for row in portfolio_payload.get("account_positions", []):
+            if _tax_bucket(row.get("account_type")) == "non_registered":
+                tax_accounts["non_registered_cost_base"] += float(row.get("total_acb", 0.0) or 0.0)
+        # Cash has no gain, so it counts at full cost base.
+        position_values = sum(
+            float(row.get("value_cad", 0.0) or 0.0)
+            for row in portfolio_payload.get("account_positions", [])
+            if _tax_bucket(row.get("account_type")) == "non_registered"
+            and row.get("total_acb") is not None
+        )
+        tax_accounts["non_registered_cost_base"] += max(
+            tax_accounts["non_registered"] - position_values, 0.0
+        )
+        tax_accounts["non_registered_cost_base"] = min(
+            tax_accounts["non_registered_cost_base"], tax_accounts["non_registered"]
+        )
+
     if portfolio_payload:
         raw_value = portfolio_payload.get("total_value_cad")
         starting_portfolio = float(raw_value) if raw_value is not None else None
@@ -157,6 +191,12 @@ def build_retirement_defaults(
             "income_streams": [],
             "spending_phases": [],
             "one_time_events": [],
+            "tax": {
+                "enabled": True,
+                "province": canada_tax.DEFAULT_PROVINCE,
+                "accounts": tax_accounts,
+                "withdrawal_order": "auto",
+            },
         },
         "sources": {
             "budget_as_of": latest_transaction_date.isoformat(),
@@ -192,6 +232,17 @@ def build_retirement_defaults(
         "forecast_horizon_years": FORECAST_MONTHS // 12,
         "scenario_spread": SCENARIO_SPREAD,
         "tax_exempt_portfolio": tax_exempt_portfolio,
+        "tax_options": {
+            "tax_year": canada_tax.TAX_YEAR,
+            "provinces": canada_tax.province_options(),
+            "withdrawal_orders": [
+                {"key": "auto", "label": "Pick the order that lasts longest"},
+                *(
+                    {"key": key, "label": value["label"]}
+                    for key, value in retirement_tax.STRATEGIES.items()
+                ),
+            ],
+        },
     }
 
 
@@ -215,14 +266,25 @@ def forecast_retirement(
     inputs: dict[str, Any],
     *,
     start_date: date | None = None,
+    simulations: int = MONTE_CARLO_SIMULATIONS,
 ) -> dict[str, Any]:
-    """Project fixed-return scenarios plus a reproducible Monte Carlo range."""
+    """Project fixed-return scenarios plus a reproducible Monte Carlo range.
+
+    ``simulations`` defaults to the full 10,000 paths; a smaller count is
+    for callers that run many forecasts, such as a retirement-date search.
+    """
+    if isinstance(simulations, bool) or not isinstance(simulations, int) or simulations < 100:
+        raise ValueError("simulations must be a whole number of at least 100")
     starting_portfolio = _money(inputs, "starting_portfolio")
     annual_spending = _money(inputs, "annual_spending")
     annual_income = _money(inputs, "annual_retirement_income")
     nominal_return = _number(inputs, "nominal_return")
     inflation_rate = _number(inputs, "inflation_rate")
-    effective_tax_rate = _number(inputs, "effective_tax_rate")
+    tax_raw = inputs.get("tax")
+    effective_tax_rate = (
+        _optional_number(inputs, "effective_tax_rate", 0.0)
+        if tax_raw else _number(inputs, "effective_tax_rate")
+    )
     annual_contribution = _optional_money(inputs, "annual_contribution", 0.0)
     annual_volatility = _optional_number(inputs, "annual_volatility", DEFAULT_VOLATILITY)
 
@@ -256,6 +318,36 @@ def forecast_retirement(
     one_time_events = _one_time_events(
         inputs.get("one_time_events"), forecast_start, plan_end
     )
+
+    if tax_raw:
+        result = retirement_tax.forecast_with_tax(
+            tax_raw,
+            starting_portfolio=starting_portfolio,
+            annual_contribution=annual_contribution,
+            nominal_return=nominal_return,
+            annual_volatility=annual_volatility,
+            inflation_rate=inflation_rate,
+            forecast_start=forecast_start,
+            retirement_start=retirement_start,
+            plan_end=plan_end,
+            birth_date=birth_date,
+            income_streams=income_streams,
+            spending_phases=spending_phases,
+            one_time_events=one_time_events,
+            scenario_spread=SCENARIO_SPREAD,
+            simulations=simulations,
+            seed=MONTE_CARLO_SEED,
+            helpers={"add_years": _add_years, "add_months": _add_months},
+        )
+        return {
+            "start_date": forecast_start.isoformat(),
+            "retirement_start_date": retirement_start.isoformat(),
+            "plan_end_date": plan_end.isoformat(),
+            "plan_through_age": plan_through_age,
+            "delay_years": delay_years,
+            "horizon_years": (plan_end - forecast_start).days / _DAYS_PER_YEAR,
+            **result,
+        }
 
     retirement_spending = _active_spending(spending_phases, retirement_start)
     retirement_income = _active_income(income_streams, retirement_start)
@@ -293,6 +385,7 @@ def forecast_retirement(
         income_streams=income_streams,
         spending_phases=spending_phases,
         one_time_events=one_time_events,
+        simulations=simulations,
     )
 
     return {
@@ -427,13 +520,14 @@ def _monte_carlo(
     income_streams: list[dict[str, Any]],
     spending_phases: list[dict[str, Any]],
     one_time_events: list[dict[str, Any]],
+    simulations: int = MONTE_CARLO_SIMULATIONS,
 ) -> dict[str, Any]:
     rng = np.random.default_rng(MONTE_CARLO_SEED)
-    balances = np.full(MONTE_CARLO_SIMULATIONS, starting_portfolio, dtype=float)
+    balances = np.full(simulations, starting_portfolio, dtype=float)
     balances += _events_on(one_time_events, forecast_start)
     balances = np.maximum(balances, 0.0)
-    alive = np.ones(MONTE_CARLO_SIMULATIONS, dtype=bool)
-    depletion_month = np.full(MONTE_CARLO_SIMULATIONS, -1, dtype=int)
+    alive = np.ones(simulations, dtype=bool)
+    depletion_month = np.full(simulations, -1, dtype=int)
     if forecast_start == retirement_start:
         alive = balances > 1e-8
         depletion_month[~alive] = 0
@@ -466,7 +560,7 @@ def _monte_carlo(
         shocks = rng.normal(
             log_mean * period_fraction,
             monthly_sigma * math.sqrt(max(period_fraction, 0.0)),
-            MONTE_CARLO_SIMULATIONS,
+            simulations,
         )
         real_factor = np.exp(shocks) / monthly_inflation ** period_fraction
         balances[alive] *= real_factor[alive]
@@ -503,7 +597,7 @@ def _monte_carlo(
     else:
         depletion_percentiles = None
     return {
-        "simulations": MONTE_CARLO_SIMULATIONS,
+        "simulations": simulations,
         "seed": MONTE_CARLO_SEED,
         "success_probability": float(np.mean(alive)),
         "ending_balance_percentiles": _percentiles(balances),
@@ -635,12 +729,20 @@ def _dated_amount_rows(
         end = _optional_date(value.get("end_date"), f"{field}[{index}].end_date")
         if end is not None and end <= start:
             raise ValueError(f"{field}[{index}].end_date must be after start_date")
-        rows.append({
+        row = {
             "name": str(value.get("name") or f"{field} {index + 1}"),
             "annual_amount": amount,
             "start_date": start,
             "end_date": end,
-        })
+        }
+        treatment = value.get("tax_treatment")
+        if treatment not in (None, ""):
+            if treatment not in TAX_TREATMENTS:
+                raise ValueError(
+                    f"{field}[{index}].tax_treatment must be one of {', '.join(TAX_TREATMENTS)}"
+                )
+            row["tax_treatment"] = treatment
+        rows.append(row)
     rows.sort(key=lambda row: row["start_date"])
     if not allow_overlap:
         for left, right in zip(rows, rows[1:]):
@@ -800,3 +902,22 @@ def _add_months(value: date, months: int) -> date:
 
 def _account_key(value: Any) -> str:
     return "".join(character for character in str(value or "").casefold() if character.isalnum())
+
+
+REGISTERED_ACCOUNT_KEYS = {
+    "rrsp", "rrif", "spousalrrsp", "spousalrrif", "lira", "lif", "lrsp", "rlif",
+    "prpp", "dpsp", "rpp", "fhsa", "groupRRSP".casefold(),
+}
+EXCLUDED_ACCOUNT_KEYS = {"resp", "rdsp"}
+
+
+def _tax_bucket(value: Any) -> str | None:
+    """Map a portfolio account type to the tax bucket the retirement model uses."""
+    key = _account_key(value)
+    if key in EXCLUDED_ACCOUNT_KEYS:
+        return None
+    if key == "tfsa":
+        return "tfsa"
+    if key in REGISTERED_ACCOUNT_KEYS or "rrsp" in key or "rrif" in key:
+        return "registered"
+    return "non_registered"
