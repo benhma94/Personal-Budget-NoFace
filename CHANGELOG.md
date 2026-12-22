@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.15 — 2026-12-22
+
+Version 0.1.14 → 0.1.15.
+
+- Speed up the ready-date search on the tax-aware model; fit scenarios on phones
+- Return budget-impact odds before the slower ready-date search
+- Add tax-aware Canadian retirement planning
+- Link Budget edits to Retirement odds, with named scenarios
+- Journal: local categorizer with confidence scores and a review queue
+
+Drafted from commit messages by the publish workflow.
+
 ## 0.1.14 — 2026-12-12
 
 Version 0.1.13 → 0.1.14.

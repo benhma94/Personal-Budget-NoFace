@@ -84,6 +84,7 @@ class Store:
         self._conn.executescript(_SCHEMA)
         self._migrate_transaction_metadata()
         self._migrate_source_matching()
+        self._migrate_suggestion_columns()
         self._conn.commit()
 
     def _migrate_transaction_metadata(self) -> None:
@@ -109,6 +110,20 @@ class Store:
             """CREATE INDEX IF NOT EXISTS idx_transactions_month_close
                ON transactions(origin, close_month, close_kind, status)"""
         )
+
+    def _migrate_suggestion_columns(self) -> None:
+        """Add the categorizer's confidence, source and reason columns.
+
+        They describe the current guess on a row that is still 'new'; a
+        confirmed row keeps the last values only as a record.
+        """
+        columns = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(transactions)").fetchall()
+        }
+        for name, kind in (("confidence", "REAL"), ("suggest_source", "TEXT"), ("suggest_reason", "TEXT")):
+            if name not in columns:
+                self._conn.execute(f"ALTER TABLE transactions ADD COLUMN {name} {kind}")
 
     def _migrate_source_matching(self) -> None:
         """Add the columns used to recognise a layout whose headers changed.
@@ -263,6 +278,19 @@ class Store:
         self._conn.execute(
             f"UPDATE transactions SET {cols} WHERE fingerprint IN ({placeholders})",
             (*fields.values(), *fingerprints),
+        )
+        self._conn.commit()
+
+    def set_suggestions(self, updates: Iterable[dict[str, Any]]) -> None:
+        """Write guesses onto rows that are still 'new', in one commit. Each
+        update has fingerprint, category, note, confidence, suggest_source and
+        suggest_reason (all but fingerprint may be None to clear a guess)."""
+        self._conn.executemany(
+            """UPDATE transactions SET category = :category, note = :note,
+                   confidence = :confidence, suggest_source = :suggest_source,
+                   suggest_reason = :suggest_reason
+               WHERE fingerprint = :fingerprint AND status = 'new'""",
+            list(updates),
         )
         self._conn.commit()
 

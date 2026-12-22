@@ -814,3 +814,35 @@ def test_manual_journal_entry_rejects_bad_payloads(running_server, body):
     status, data = _request(base_url, "POST", "/api/journal/manual", body)
     assert status == 400
     assert "error" in data
+
+
+def test_accept_suggestions_via_http(running_server):
+    base_url, journal_app = running_server
+    history = "Date,Description,Amount\n" + "".join(
+        f"2026-11-0{d},EXAMPLE MARKET #1042,-4{d}.00\n" for d in range(1, 7)
+    )
+    status, sniff = _request(base_url, "POST", "/api/import/sniff", {"text": history})
+    _request(base_url, "POST", "/api/import/mapping", {
+        "header_signature": sniff["header_signature"], "label": "test", "default_account": "Rewards Card",
+        "mapping": {"date_col": "Date", "desc_col": "Description", "amount_col": "Amount"},
+        "date_format": "%Y-%m-%d",
+    })
+    status, commit = _request(base_url, "POST", "/api/import/commit", {
+        "text": history, "header_signature": sniff["header_signature"],
+    })
+    _request(base_url, "POST", "/api/transactions/categorize", {
+        "fingerprints": [r["fingerprint"] for r in commit["rows"]], "category": "Food", "note": "",
+    })
+    _request(base_url, "POST", "/api/import/commit", {
+        "text": "Date,Description,Amount\n2026-12-03,EXAMPLE MARKET #2210,-44.00\n",
+        "header_signature": sniff["header_signature"],
+    })
+    status, queue = _request(base_url, "GET", "/api/transactions?status=new")
+    assert queue[0]["confidence"] >= 0.85 and queue[0]["suggest_reason"]
+
+    status, bad = _request(base_url, "POST", "/api/transactions/accept-suggestions", {"min_confidence": 2})
+    assert status == 400 and "error" in bad
+    status, result = _request(base_url, "POST", "/api/transactions/accept-suggestions", {"min_confidence": 0.85})
+    assert status == 200 and result == {"accepted": 1}
+    status, refreshed = _request(base_url, "POST", "/api/transactions/resuggest", {})
+    assert status == 200 and refreshed["queued"] == 0

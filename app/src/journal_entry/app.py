@@ -19,6 +19,7 @@ from typing import Any
 from budget_dashboard import profile as profile_mod
 from budget_dashboard.workbook import register_account
 
+from . import categorizer
 from . import csv_import
 from . import rules as rules_mod
 from . import transfers as transfers_mod
@@ -238,26 +239,67 @@ class JournalApp:
         }
 
     def _apply_suggestions(self, fingerprints: list[str]) -> None:
-        """Pre-fill category/note for newly imported rows from learned rules.
+        """Guess categories for newly imported rows (and refresh the rest of
+        the queue, which may have learned something since)."""
+        if fingerprints:
+            self.refresh_suggestions()
 
-        Status stays 'new' — a suggestion is not a confirmation. The UI shows
-        it with a "suggested" badge; confirming it calls `categorize`, which
-        both commits it and reinforces the rule.
+    def refresh_suggestions(self) -> dict[str, Any]:
+        """Re-guess every imported row still awaiting review.
+
+        Status stays 'new': a guess is not a confirmation. Each guess carries
+        a confidence and a short reason; the UI shows both, and the review
+        queue can accept every guess above a confidence bar in one step
+        (`accept_suggestions`). Training reads only this machine's SQLite.
         """
-        if not fingerprints:
-            return
+        rows = self.store.list_transactions()
+        model = categorizer.Categorizer.train(categorizer.training_rows(rows))
         all_rules = self.store.list_rules()
-        if not all_rules:
-            return
-        for fingerprint in fingerprints:
-            tx = self.store.get_transaction(fingerprint)
-            if tx is None:
+        updates = []
+        guessed = 0
+        for tx in rows:
+            if tx["status"] != "new" or tx.get("origin", "csv") != "csv":
                 continue
-            suggestion = rules_mod.suggest(tx["description"], all_rules)
-            if suggestion:
-                self.store.update_transaction(
-                    fingerprint, category=suggestion.category, note=suggestion.note
-                )
+            guess = model.predict(
+                tx["description"], tx["amount"], tx["account"], tx["txn_date"], all_rules
+            )
+            if guess is None:
+                updates.append(dict(fingerprint=tx["fingerprint"], category=None, note=None,
+                                    confidence=None, suggest_source=None, suggest_reason=None))
+                continue
+            guessed += 1
+            updates.append(dict(
+                fingerprint=tx["fingerprint"], category=guess.category, note=guess.note,
+                confidence=guess.confidence, suggest_source=guess.source,
+                suggest_reason=guess.reason,
+            ))
+        self.store.set_suggestions(updates)
+        return {"queued": len(updates), "guessed": guessed, "trained_on": model.size}
+
+    def accept_suggestions(
+        self, min_confidence: float, fingerprints: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Confirm every guess at or above `min_confidence`, optionally only
+        among `fingerprints` (the rows the queue is showing). Each row keeps
+        its own guessed category and note. Rows reviewed or re-guessed below
+        the bar since the page loaded are left alone."""
+        if not 0 < min_confidence <= 1:
+            raise ValueError("min_confidence must be between 0 and 1")
+        wanted = set(fingerprints) if fingerprints is not None else None
+        groups: dict[tuple[str, str], list[str]] = {}
+        for tx in self.store.list_transactions(status="new"):
+            if wanted is not None and tx["fingerprint"] not in wanted:
+                continue
+            if not tx["category"] or (tx.get("confidence") or 0) < min_confidence:
+                continue
+            groups.setdefault((tx["category"], tx["note"] or ""), []).append(tx["fingerprint"])
+        accepted = 0
+        for (category, note), group in groups.items():
+            self._confirm(group, category, note, learn=True)
+            accepted += len(group)
+        if accepted:
+            self.refresh_suggestions()
+        return {"accepted": accepted}
 
     def undo_import(self, fingerprints: list[str]) -> dict[str, Any]:
         """Delete rows from a just-completed import, skipping any that have
@@ -285,6 +327,11 @@ class JournalApp:
     ) -> None:
         if not fingerprints:
             return
+        self._confirm(fingerprints, category, note, learn=learn)
+        # Every confirmation is new training data: re-guess the rest of the queue.
+        self.refresh_suggestions()
+
+    def _confirm(self, fingerprints: list[str], category: str, note: str, *, learn: bool) -> None:
         self.store.bulk_update(fingerprints, category=category, note=note, status="categorized")
         if learn:
             seen_patterns: set[str] = set()
@@ -300,6 +347,8 @@ class JournalApp:
 
     def set_status(self, fingerprints: list[str], status: str) -> None:
         self.store.bulk_update(fingerprints, status=status)
+        if status == "new":
+            self.refresh_suggestions()
 
     # ------------------------------------------------------------------
     # rules
@@ -310,9 +359,11 @@ class JournalApp:
 
     def add_rule(self, pattern: str, category: str, note: str, match_type: str = "contains") -> None:
         rules_mod.learn(self.store, pattern, category, note, match_type=match_type)
+        self.refresh_suggestions()
 
     def delete_rule(self, rule_id: int) -> None:
         self.store.delete_rule(rule_id)
+        self.refresh_suggestions()
 
     # ------------------------------------------------------------------
     # transfers
@@ -342,6 +393,7 @@ class JournalApp:
         self.store.update_transaction(fingerprint, status="new", transfer_peer=None)
         if peer_fingerprint:
             self.store.update_transaction(peer_fingerprint, status="new", transfer_peer=None)
+        self.refresh_suggestions()
 
     def _confirmed_transfers(self) -> list[dict[str, Any]]:
         rows = self.store.list_transactions(status="transfer")

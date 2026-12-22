@@ -16,13 +16,20 @@ from datetime import date
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from journal_entry.app import JournalApp, RowConflictError
 from journal_entry.csv_import import CsvFormatError
 from journal_entry.xlsx_append import UnknownAccountError, VerificationError, WorkbookLockedError
 
 from .budget_api import BudgetPayloadCache
+from .budget_link import (
+    PlanEvaluator,
+    ScenarioStore,
+    compare_scenarios,
+    resolve_request,
+    validate_budget_changes,
+)
 from .budget_plan_api import BudgetPlanSourceCache, read_budget_plan, write_budget_plan
 from .idle_monitor import IdleMonitor, start_idle_watcher
 from .portfolio_api import (
@@ -54,7 +61,7 @@ _ASSETS = {
     "theme.css", "tokens.css", "base.css", "hub.js", "combobox.js",
     "budget.css", "budget.js",
     "budget-plan.css", "budget-plan.js",
-    "retirement.css", "retirement.js",
+    "retirement.css", "retirement.js", "scenarios.js",
     "portfolio.css", "portfolio.js",
     "journal.css", "journal.js",
     "chart.umd.min.js", "chart-theme.js", "OFL.txt",
@@ -96,12 +103,19 @@ def make_handler(
     workbook_path: str | Path,
     *,
     budget_plan_cache: BudgetPlanSourceCache | None = None,
+    scenarios_path: str | Path | None = None,
+    plan_evaluator: PlanEvaluator | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build a request-handler class closing over the hub's app objects."""
 
     payload_path = Path(portfolio_payload_path)
     budget_workbook_path = Path(workbook_path)
     plan_cache = budget_plan_cache if budget_plan_cache is not None else BudgetPlanSourceCache(budget_workbook_path)
+    scenario_store = ScenarioStore(
+        scenarios_path if scenarios_path is not None
+        else payload_path.with_name("budget_scenarios.json")
+    )
+    evaluator = plan_evaluator if plan_evaluator is not None else PlanEvaluator()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FinanceHub/1"
@@ -231,12 +245,42 @@ def make_handler(
                 ),
             )
 
-        def _retirement_forecast(self, body: dict) -> dict:
+        def _forecast_start(self) -> date:
             cached = read_cache(payload_path)
             portfolio_payload = cached.get("payload") if cached else None
             raw_start = portfolio_payload.get("as_of_date") if portfolio_payload else None
-            start = date.fromisoformat(raw_start) if raw_start else date.today()
-            return forecast_retirement(body, start_date=start)
+            return date.fromisoformat(raw_start) if raw_start else date.today()
+
+        def _retirement_forecast(self, body: dict) -> dict:
+            return forecast_retirement(body, start_date=self._forecast_start())
+
+        # ------------------------------------------------ budget scenarios --
+        def _budget_impact(self, body: dict) -> dict:
+            inputs, target = resolve_request(body, self._retirement_defaults)
+            carry = body.get("carry_into_retirement", True)
+            if not isinstance(carry, bool):
+                raise ValueError("carry_into_retirement must be true or false")
+            include_ready = body.get("include_ready", True)
+            if not isinstance(include_ready, bool):
+                raise ValueError("include_ready must be true or false")
+            return evaluator.impact(
+                inputs, validate_budget_changes(body.get("budget_changes")),
+                start_date=self._forecast_start(),
+                carry_into_retirement=carry, target_success=target,
+                include_ready=include_ready,
+            )
+
+        def _compare_scenarios(self, body: dict) -> dict:
+            inputs, target = resolve_request(body, self._retirement_defaults)
+            return compare_scenarios(
+                evaluator, inputs, scenario_store.list(),
+                start_date=self._forecast_start(), target_success=target,
+            )
+
+        def _delete_scenario(self, name: str) -> dict:
+            if not scenario_store.delete(name):
+                raise KeyError(f"No scenario named {name}")
+            return {"deleted": name}
 
         # ------------------------------------------------------------ POST --
         def _post(self, body: dict) -> dict:
@@ -314,6 +358,8 @@ def make_handler(
                 self._handle(portfolio_job.status)
             elif path == "/api/portfolio/price-overrides":
                 self._handle(lambda: list_price_overrides(portfolio_job.workbook_path))
+            elif path == "/api/scenarios":
+                self._handle(lambda: {"scenarios": scenario_store.list()})
             elif path == "/api/retirement/defaults":
                 self._handle(self._retirement_defaults)
             elif path == "/api/journal/row":
@@ -369,6 +415,12 @@ def make_handler(
                 self._handle(lambda: self._retirement_forecast(body))
             elif path == "/api/budget-plan/save":
                 self._handle(lambda: self._budget_plan_save(body))
+            elif path == "/api/budget-link/impact":
+                self._handle(lambda: self._budget_impact(body))
+            elif path == "/api/scenarios":
+                self._handle(lambda: scenario_store.save(body))
+            elif path == "/api/scenarios/compare":
+                self._handle(lambda: self._compare_scenarios(body))
             elif path == "/api/import/sniff":
                 self._handle(lambda: journal_app.sniff(body["text"], body.get("filename")))
             elif path == "/api/import/mapping":
@@ -394,6 +446,12 @@ def make_handler(
                     body["fingerprints"], body["category"], body.get("note", ""),
                     learn=body.get("learn", True),
                 ))
+            elif path == "/api/transactions/accept-suggestions":
+                self._handle(lambda: journal_app.accept_suggestions(
+                    float(body["min_confidence"]), body.get("fingerprints"),
+                ))
+            elif path == "/api/transactions/resuggest":
+                self._handle(journal_app.refresh_suggestions)
             elif path == "/api/transactions/status":
                 self._handle(lambda: journal_app.set_status(body["fingerprints"], body["status"]))
             elif path == "/api/rules":
@@ -428,6 +486,9 @@ def make_handler(
             if path.startswith("/api/rules/"):
                 rule_id = int(path.rsplit("/", 1)[-1])
                 self._handle(lambda: journal_app.delete_rule(rule_id))
+            elif path.startswith("/api/scenarios/"):
+                name = unquote(path[len("/api/scenarios/"):])
+                self._handle(lambda: self._delete_scenario(name))
             else:
                 self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
 
@@ -447,13 +508,15 @@ def run(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
+    scenarios_path: str | Path | None = None,
 ) -> None:
     journal_app = JournalApp.create(workbook_path, db_path)
     budget_cache = BudgetPayloadCache(workbook_path)
     portfolio_job = PortfolioRefreshJob(portfolio_workbook, portfolio_payload)
     idle_monitor = IdleMonitor(timeout_seconds=_IDLE_TIMEOUT_SECONDS)
     handler = make_handler(
-        journal_app, budget_cache, portfolio_job, portfolio_payload, idle_monitor, workbook_path
+        journal_app, budget_cache, portfolio_job, portfolio_payload, idle_monitor, workbook_path,
+        scenarios_path=scenarios_path,
     )
     server = ThreadingHTTPServer((host, port), handler)
     url = f"http://{host}:{port}/"

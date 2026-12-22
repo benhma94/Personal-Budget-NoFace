@@ -58,6 +58,18 @@ annualized time-weighted return vs an allocation-matched blended benchmark, and
 a full risk suite (StDev, VaR 95/99%, Sharpe, Beta, Correlation, Information
 Ratio, Treynor, Jensen's Alpha). Base currency: CAD.
 
+Budget-to-Retirement link (`finance_hub/budget_link.py`): unsaved Budget-grid
+edits become signed annual deltas per category, measured against each cell's
+saved value or, if blank, its suggestion. Their sum changes
+`annual_contribution`; the expense part also changes `annual_spending` and
+every `spending_phases[].annual_amount` unless "carry into retirement" is off.
+All other retirement inputs (including the tax-aware `tax` object) pass through
+untouched. `POST /api/budget-link/impact` returns success odds and the earliest
+retirement date meeting a target (default 90%), found by bisecting months with
+`forecast_retirement`. Named scenarios live in `budget_scenarios.json` beside the
+portfolio payload (`--scenarios` overrides) via `GET/POST /api/scenarios`,
+`DELETE /api/scenarios/<name>` and `POST /api/scenarios/compare`.
+
 The Retirement tab combines annualized year-to-date spending from the Budget
 workbook with the cached current Portfolio value. It projects conservative,
 base, and optimistic fixed-return paths in today's CAD, with editable growth,

@@ -61,6 +61,11 @@ NOFACE has five tabs along the top of the window:
   your current spending and investments. You can change the assumptions (such
   as growth, inflation, and when you retire) to explore different scenarios.
   This is a rough guide, not financial advice.
+- **Budget and Retirement together** — as you edit a budget line, the Budget
+  tab shows how it moves your odds of the plan lasting and the earliest date
+  you could retire with 90% odds. Save the edits as a named scenario and
+  compare your scenarios side by side on the Retirement tab. Scenarios are kept
+  in a small file next to your data, never in your workbook.
 
 ## Good to know
 

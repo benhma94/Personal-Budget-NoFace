@@ -195,3 +195,30 @@ def test_retirement_forecast_endpoint_rejects_invalid_input(retirement_server):
 
     assert status == 400
     assert "effective_tax_rate" in data["error"]
+
+
+def test_retirement_defaults_endpoint_lists_tax_options(retirement_server):
+    base_url, _ = retirement_server
+    status, data = _request(base_url, "GET", "/api/retirement/defaults")
+    assert status == 200
+    assert data["defaults"]["tax"]["province"] == "ON"
+    assert data["defaults"]["tax"]["accounts"]["registered"] == 200_000
+    assert len(data["tax_options"]["provinces"]) == 13
+    assert data["tax_options"]["withdrawal_orders"][0]["key"] == "auto"
+
+
+def test_retirement_forecast_endpoint_runs_tax_aware_mode(retirement_server):
+    base_url, _ = retirement_server
+    body = _forecast_body()
+    body["date_of_birth"] = "1970-01-01"
+    body["plan_through_age"] = 95
+    body["tax"] = {"province": "BC", "accounts": {"registered": 1, "tfsa": 1}}
+    status, data = _request(base_url, "POST", "/api/retirement/forecast", body)
+    assert status == 200
+    assert data["tax"]["province"] == "BC"
+    assert data["tax"]["years"]
+
+    body["tax"]["province"] = "XX"
+    status, data = _request(base_url, "POST", "/api/retirement/forecast", body)
+    assert status == 400
+    assert "province" in data["error"]

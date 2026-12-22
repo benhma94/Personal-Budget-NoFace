@@ -29,7 +29,7 @@ def test_every_declared_asset_file_exists():
         "budget.css", "budget.js",
         "budget-plan.css", "budget-plan.js",
         "portfolio.css", "portfolio.js",
-        "retirement.css", "retirement.js",
+        "retirement.css", "retirement.js", "scenarios.js",
         "journal.css", "journal.js",
         "chart.umd.min.js", "OFL.txt",
         "plex-sans-400.woff2", "plex-sans-500.woff2", "plex-sans-600.woff2",

@@ -150,3 +150,53 @@
   .view-retirement .percentile-list > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-xs); }
   .view-retirement .percentile-list dd { font-size: var(--text-md); }
 }
+
+/* Tax-aware results: a fourth withdrawal figure (first-year tax), the
+   withdrawal-order comparison and the year-by-year tax table. */
+.view-retirement .metric-grid:has(> #rt-first-tax-card:not([hidden])) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 760px) {
+  .view-retirement .metric-grid:has(> #rt-first-tax-card:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .view-retirement .metric-grid:has(> #rt-first-tax-card:not([hidden])) > .nf-stat:nth-child(3) { border-left: 0; }
+  .view-retirement .metric-grid:has(> #rt-first-tax-card:not([hidden])) > .nf-stat:nth-child(n+3) { border-top: var(--rule-hair) solid var(--color-rule); }
+}
+.view-retirement .rt-tax-mix-note:empty { display: none; }
+.view-retirement .rt-order-table th[scope="row"] { font-weight: 400; }
+.view-retirement .rt-order-table tr.is-selected > * { background: var(--color-paper-3); }
+.view-retirement .rt-order-table tr.is-selected th[scope="row"] { font-weight: 600; }
+.view-retirement .rt-order-badge { margin-left: var(--space-2xs); font-weight: 500; }
+.view-retirement .rt-years { margin-top: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); padding-top: var(--space-xs); }
+.view-retirement .rt-years .nf-note { font-weight: 400; }
+.view-retirement .rt-years-table th[scope="row"], .view-retirement .rt-years-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.view-retirement .rt-years-table th[scope="row"] { font-weight: 400; }
+.view-retirement .rt-years .nf-disclosure-body { max-height: 420px; overflow: auto; }
+.view-retirement .rt-order-table td.num { white-space: nowrap; }
+.view-retirement .rt-order-short { display: none; }
+@media (max-width: 620px) {
+  .view-retirement .rt-order-long { display: none; }
+  .view-retirement .rt-order-short { display: inline; }
+  .view-retirement .rt-order-table th, .view-retirement .rt-order-table td { padding-inline: var(--space-2xs); font-size: var(--text-sm); }
+  .view-retirement .rt-order-badge { display: block; width: max-content; margin: var(--space-3xs) 0 0; }
+}
+
+/* Budget scenarios comparison table. */
+.view-retirement .rt-scenario-table th[scope="row"] { font-weight: 500; text-align: left; white-space: normal; }
+.view-retirement .rt-scenario-table td.num { white-space: nowrap; }
+.view-retirement .rt-scenario-delta { display: block; font-size: var(--text-sm); color: var(--color-muted); }
+.view-retirement .rt-scenario-delta.nf-gain { color: var(--color-gain); }
+.view-retirement .rt-scenario-delta.nf-loss { color: var(--color-loss); }
+.view-retirement .rt-scenario-tag { display: block; }
+.view-retirement .rt-scenario-base > * { color: var(--color-ink-2); }
+.view-retirement .rt-scenario-actions { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); margin: var(--space-2xs) 0 0 calc(var(--space-2xs) * -1); }
+.view-retirement .rt-scenario-table td.empty { color: var(--color-muted); padding-block: var(--space-lg); text-align: center; white-space: normal; }
+.view-retirement .rt-scenarios[aria-busy="true"] tbody { opacity: .55; transition: opacity var(--dur-short) var(--ease-out); }
+/* Phones: each scenario becomes a block with its three figures in a row,
+   labelled, instead of a table that hides the ready date off-screen. */
+@media (max-width: 620px) {
+  .view-retirement .rt-scenario-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .view-retirement .rt-scenario-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: var(--rule-hair) solid var(--color-rule); }
+  .view-retirement .rt-scenario-table tr > * { border-bottom: 0; }
+  .view-retirement .rt-scenario-table th[scope="row"] { grid-column: 1 / -1; padding-bottom: 0; }
+  .view-retirement .rt-scenario-table td.num { text-align: left; white-space: normal; }
+  .view-retirement .rt-scenario-table td.num::before { content: attr(data-label); display: block; font-size: var(--text-sm); font-weight: 500; color: var(--color-muted); }
+  .view-retirement .rt-scenario-table td.empty { grid-column: 1 / -1; }
+}

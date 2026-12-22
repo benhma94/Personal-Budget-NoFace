@@ -1069,7 +1069,7 @@ wheels = [
 
 [[package]]
 name = "portfolio-tracker"
-version = "0.1.14"
+version = "0.1.15"
 source = { editable = "." }
 dependencies = [
     { name = "lseg-data" },

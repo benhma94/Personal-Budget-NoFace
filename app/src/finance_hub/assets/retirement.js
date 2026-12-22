@@ -35,6 +35,12 @@ window.HubRetirement = (() => {
   let scheduleValues = {income:[], spending:[], event:[]};
   let benefitOverrides = {cppBasis:false, cppStart:false, oasBasis:false, oasStart:false};
   let lastForecastData = null;
+  const TAX_ACCOUNT_FIELDS = {
+    registered:'rt-acct-registered',
+    tfsa:'rt-acct-tfsa',
+    non_registered:'rt-acct-nonreg',
+    non_registered_cost_base:'rt-acct-cost',
+  };
   let chartHorizonYears = null;
 
   function formatDate(value, includeTime=false) {
@@ -94,6 +100,13 @@ window.HubRetirement = (() => {
       const tolerance = MONEY_FIELDS.has(name) ? .005 : .00005;
       if (!live || differs(inputs[name], live.defaults[name], tolerance)) saved[name] = inputs[name];
     }
+    if (inputs.tax) {
+      saved.tax = {province:inputs.tax.province, withdrawal_order:inputs.tax.withdrawal_order};
+      const liveAccounts = live?.defaults.tax?.accounts || {};
+      if (Object.keys(TAX_ACCOUNT_FIELDS).some(key => differs(inputs.tax.accounts[key], liveAccounts[key], .005))) {
+        saved.tax.accounts = inputs.tax.accounts;
+      }
+    }
     if (benefitOverrides.cppBasis && $('rt-cpp-basis').value.trim()) saved.cpp_basis_monthly = inputNumber($('rt-cpp-basis'));
     if (benefitOverrides.cppStart && $('rt-cpp-start').value) saved.cpp_start_date = $('rt-cpp-start').value;
     if (benefitOverrides.oasBasis && $('rt-oas-basis').value.trim()) saved.oas_basis_monthly = inputNumber($('rt-oas-basis'));
@@ -110,6 +123,7 @@ window.HubRetirement = (() => {
           ? (Number(value) * 100).toFixed(2)
           : MONEY_INPUT.format(Number(value)));
     });
+    setTaxInputs(values.tax);
     $('rt-birth-date').value = values.date_of_birth || '';
     $('rt-start-date').value = values.retirement_start_date || '';
     $('rt-plan-age').value = values.plan_through_age == null ? 95 : values.plan_through_age;
@@ -133,6 +147,68 @@ window.HubRetirement = (() => {
       spending: values.spending_phases || [],
       event: values.one_time_events || [],
     });
+  }
+
+  function setTaxInputs(saved) {
+    const defaults = live?.defaults.tax || {};
+    const tax = {...defaults, ...(saved || {})};
+    const accounts = {...(defaults.accounts || {}), ...((saved && saved.accounts) || {})};
+    if (tax.province) $('rt-province').value = tax.province;
+    $('rt-withdrawal-order').value = tax.withdrawal_order || 'auto';
+    Object.entries(TAX_ACCOUNT_FIELDS).forEach(([key, id]) => {
+      const value = Number(accounts[key]);
+      $(id).value = Number.isFinite(value) ? MONEY_INPUT.format(value) : MONEY_INPUT.format(0);
+    });
+  }
+
+  function renderTaxOptions() {
+    const options = live.tax_options;
+    if (!options) return;
+    $('rt-province').replaceChildren(...options.provinces.map(item => new Option(item.name, item.code)));
+    $('rt-withdrawal-order').replaceChildren(...options.withdrawal_orders.map(item => new Option(item.label, item.key)));
+    $('rt-tax-year').textContent = options.tax_year;
+  }
+
+  function readTaxInputs() {
+    const accounts = {};
+    Object.entries(TAX_ACCOUNT_FIELDS).forEach(([key, id]) => {
+      const raw = $(id).value.trim();
+      const value = raw === '' ? 0 : inputNumber($(id));
+      if (!Number.isFinite(value) || value < 0) throw new Error('Account balances must be non-negative numbers.');
+      accounts[key] = value;
+    });
+    if (accounts.non_registered_cost_base > accounts.non_registered) {
+      throw new Error('Non-registered cost base cannot be more than the non-registered balance.');
+    }
+    return {
+      province:$('rt-province').value || 'ON',
+      withdrawal_order:$('rt-withdrawal-order').value || 'auto',
+      accounts,
+    };
+  }
+
+  function renderTaxMode() {
+    const taxAware = Boolean($('rt-birth-date').value);
+    $('rt-flat-tax-field').hidden = taxAware;
+    $('rt-tax').disabled = taxAware;
+    document.querySelectorAll('[data-tax-field]').forEach(input => { input.disabled = !taxAware; });
+    $('rt-tax-mode-note').textContent = taxAware
+      ? 'Each account is taxed separately each year, with CPP and OAS taxed as income.'
+      : 'Add a date of birth to tax each account separately. Until then a flat rate applies.';
+    const option = live?.tax_options?.provinces.find(item => item.code === $('rt-province').value);
+    const notes = option ? option.notes : [];
+    let mix = '';
+    try {
+      const tax = readTaxInputs();
+      const total = tax.accounts.registered + tax.accounts.tfsa + tax.accounts.non_registered;
+      const portfolio = inputNumber($('rt-portfolio'));
+      if (total > 0 && Number.isFinite(portfolio) && differs(total, portfolio, 1)) {
+        mix = `Accounts add up to ${money(total)}; the mix is scaled to the ${money(portfolio)} starting portfolio.`;
+      } else if (total <= 0) {
+        mix = 'No account balances entered: the portfolio is treated as non-registered at cost.';
+      }
+    } catch (e) { /* readInputs reports it */ }
+    $('rt-tax-mix-note').textContent = taxAware ? [mix, ...notes].filter(Boolean).join(' ') : '';
   }
 
   function inputNumber(input) {
@@ -170,6 +246,8 @@ window.HubRetirement = (() => {
       throw new Error('Effective tax must be at least 0% and less than 100%.');
     }
     if (result.nominal_return - .02 <= -1) throw new Error('The conservative return must remain above -100%.');
+    result.tax = result.date_of_birth ? readTaxInputs() : null;
+    if (!result.tax) delete result.tax;
     result.income_streams = readSchedule('income');
     result.spending_phases = readSchedule('spending');
     result.one_time_events = readSchedule('event');
@@ -307,6 +385,7 @@ window.HubRetirement = (() => {
       if (type !== 'event' && amount < 0) throw new Error(`${label} amount cannot be negative.`);
       const result = {name:get('name') || `${type} ${index + 1}`, [config.amount]:amount};
       if (scheduleValues[type][index]?.kind) result.kind = scheduleValues[type][index].kind;
+      if (scheduleValues[type][index]?.tax_treatment) result.tax_treatment = scheduleValues[type][index].tax_treatment;
       if (type === 'event') {
         result.date = get('date');
         if (!result.date) throw new Error(`${label} needs a date.`);
@@ -446,11 +525,11 @@ window.HubRetirement = (() => {
     scheduleValues.income = [
       ...otherIncome,
       {
-        kind:'cpp_oas_estimate', name:'CPP estimate', annual_amount:estimate.cppMonthly * 12,
+        kind:'cpp_oas_estimate', tax_treatment:'cpp', name:'CPP estimate', annual_amount:estimate.cppMonthly * 12,
         start_date:estimate.cppStartDate, end_date:null,
       },
       {
-        kind:'cpp_oas_estimate', name:'OAS estimate', annual_amount:estimate.oasMonthly * 12,
+        kind:'cpp_oas_estimate', tax_treatment:'oas', name:'OAS estimate', annual_amount:estimate.oasMonthly * 12,
         start_date:estimate.oasStartDate, end_date:null,
       },
     ];
@@ -762,6 +841,7 @@ window.HubRetirement = (() => {
     $('rt-net-gap').textContent = money(data.summary.net_spending_gap);
     $('rt-gross-draw').textContent = money(data.summary.gross_annual_draw);
     $('rt-withdrawal-rate').textContent = percent(data.summary.initial_withdrawal_rate);
+    renderTaxResults(data);
     const results = data.probabilistic;
     $('rt-success-probability').textContent = percent(results.success_probability);
     $('rt-success-note').textContent = `${results.simulations.toLocaleString('en-CA')} paths · positive through ${formatDate(data.plan_end_date)}`;
@@ -773,6 +853,80 @@ window.HubRetirement = (() => {
       `Through ${formatDate(data.plan_end_date)} · retirement ${formatDate(data.retirement_start_date)} · today's CAD`;
     data.scenarios.forEach(scenario => renderScenario(scenario, data));
     renderChart(data);
+  }
+
+  function lastsText(row, data) {
+    if (row.lasts_full_plan) {
+      return data.plan_through_age == null ? 'Full plan' : `Past age ${data.plan_through_age}`;
+    }
+    return row.depletion_age == null ? formatDate(row.depletion_date) : `To age ${row.depletion_age.toFixed(1)}`;
+  }
+
+  function cell(text, className='num') {
+    const td = document.createElement('td');
+    td.className = className;
+    td.textContent = text;
+    return td;
+  }
+
+  function renderTaxResults(data) {
+    const tax = data.tax;
+    $('rt-order-panel').hidden = !tax;
+    $('rt-first-tax-card').hidden = !tax;
+    $('rt-gross-draw').previousElementSibling.textContent = tax ? 'First-year withdrawals' : 'Gross portfolio draw';
+    if (!tax) return;
+    $('rt-first-tax').textContent = money(data.summary.first_year_tax);
+    const chosen = tax.strategies.find(row => row.selected);
+    $('rt-order-note').textContent = tax.withdrawal_order === 'auto'
+      ? `Each order runs on the base return in ${tax.province_name}. The one that lasts longest is used above; ties go to the larger after-tax estate.`
+      : `You picked "${(chosen?.short_label || "")}". Pick "Pick the order that lasts longest" to let the planner choose.`;
+    $('rt-order-rows').replaceChildren(...tax.strategies.map(row => {
+      const tr = document.createElement('tr');
+      if (row.selected) tr.classList.add('is-selected');
+      const name = document.createElement('th');
+      name.scope = 'row';
+      const longLabel = document.createElement('span');
+      longLabel.className = 'rt-order-long';
+      longLabel.textContent = row.label;
+      const shortLabel = document.createElement('span');
+      shortLabel.className = 'rt-order-short';
+      shortLabel.textContent = row.short_label;
+      name.append(longLabel, shortLabel);
+      if (row.selected) {
+        const badge = document.createElement('span');
+        badge.className = 'nf-badge rt-order-badge';
+        badge.textContent = 'In use';
+        name.append(' ', badge);
+      } else if (row.best) {
+        const badge = document.createElement('span');
+        badge.className = 'nf-badge rt-order-badge';
+        badge.textContent = 'Lasts longest';
+        name.append(' ', badge);
+      }
+      tr.append(name, cell(lastsText(row, data)), cell(money(row.lifetime_tax)), cell(money(row.after_tax_estate)));
+      return tr;
+    }));
+    $('rt-years-note').textContent = `· base return, ${(chosen?.short_label || "")}`;
+    $('rt-years-rows').replaceChildren(...tax.years.map(row => {
+      const tr = document.createElement('tr');
+      const age = document.createElement('th');
+      age.scope = 'row';
+      age.textContent = row.fraction < .999 ? `${row.age} · from ${formatDate(row.date)}` : String(row.age);
+      const balance = row.balances.registered + row.balances.non_registered + row.balances.tfsa;
+      tr.append(
+        age,
+        cell(money(row.spending)),
+        cell(money(row.cpp + row.oas)),
+        cell(money(row.withdrawals.registered)),
+        cell(money(row.withdrawals.non_registered)),
+        cell(money(row.withdrawals.tfsa)),
+        cell(money(row.tax)),
+        cell(percent(row.average_tax_rate)),
+        cell(percent(row.marginal_rate)),
+        cell(row.shortfall ? 'Runs out' : money(balance)),
+      );
+      return tr;
+    }));
   }
 
   async function forecast() {
@@ -787,6 +941,7 @@ window.HubRetirement = (() => {
     }
     saveInputs(inputs);
     renderSourceStatus();
+    renderTaxMode();
     const sequence = ++requestSequence;
     try {
       const response = await fetch('/api/retirement/forecast', {
@@ -800,6 +955,7 @@ window.HubRetirement = (() => {
       if (sequence !== requestSequence) return;
       $('rt-error').textContent = '';
       renderForecast(data);
+      if (window.HubScenarios) window.HubScenarios.refresh(inputs);
     } catch (e) {
       if (sequence === requestSequence) $('rt-error').textContent = e.message;
     }
@@ -813,6 +969,11 @@ window.HubRetirement = (() => {
   function wire() {
     $('rt-form').addEventListener('submit', event => event.preventDefault());
     $('rt-form').querySelectorAll('input').forEach(input => input.addEventListener('input', scheduleForecast));
+    $('rt-form').querySelectorAll('select').forEach(input => input.addEventListener('change', () => {
+      renderTaxMode();
+      scheduleForecast();
+    }));
+    $('rt-birth-date').addEventListener('input', renderTaxMode);
     for (const id of ['rt-birth-date', 'rt-start-date']) {
       $(id).addEventListener('input', syncCppOasForecast);
     }
@@ -870,12 +1031,14 @@ window.HubRetirement = (() => {
         throw new Error('The running finance server is out of date. Close it, restart NOFACE, then reload this page.');
       }
       live = data;
+      renderTaxOptions();
       renderSources();
       const saved = loadSaved() || {};
       if (saved.retirement_start_date && saved.retirement_start_date < data.defaults.retirement_start_date) {
         delete saved.retirement_start_date;
       }
       setInputs({...data.defaults, ...saved});
+      renderTaxMode();
       renderSourceStatus();
       syncCppOasForecast();
     } catch (e) {
