@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 from .server import run
 
@@ -30,7 +31,8 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, updater: Any = None) -> int:
+    """Run the hub. `updater` is the installed app's UpdateService (None in dev)."""
     args = _parser().parse_args(argv)
     if not args.workbook.is_file():
         print(f"Workbook not found: {args.workbook.resolve()}")
@@ -44,5 +46,6 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         open_browser=not args.no_browser,
         scenarios_path=args.scenarios,
+        updater=updater,
     )
     return 0

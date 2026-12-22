@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.16 — 2026-12-22
+
+Version 0.1.15 → 0.1.16.
+
+- In-app updates: when a new version is downloaded, a banner offers "Restart to update" (or it installs when you close NOFACE)
+- Every view shows the installed version and a "Check for updates" button
+- While open, NOFACE checks for updates once a day
+
 ## 0.1.15 — 2026-12-22
 
 Version 0.1.14 → 0.1.15.

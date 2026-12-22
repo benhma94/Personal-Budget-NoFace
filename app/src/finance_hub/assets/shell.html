@@ -33,6 +33,16 @@
     </nav>
   </div>
 </header>
+<div class="hub-update" id="hub-update" role="status" aria-live="polite" hidden>
+  <div class="hub-update-inner">
+    <p class="hub-update-text"><strong id="hub-update-title">An update is ready</strong> <span class="hub-update-detail" id="hub-update-detail">It installs when you close NOFACE, or restart now.</span></p>
+    <div class="hub-update-actions">
+      <a class="nf-btn nf-btn--text" id="hub-update-notes" target="_blank" rel="noopener noreferrer" hidden>What's new</a>
+      <button type="button" class="nf-btn" id="hub-update-later">Later</button>
+      <button type="button" class="nf-btn nf-btn--primary" id="hub-update-restart">Restart to update</button>
+    </div>
+  </div>
+</div>
 
 <section id="view-budget-plan" class="hub-view view-budget-plan">
   <div class="nf-view">
@@ -612,6 +622,14 @@
     </div>
   </div>
 </section>
+
+<footer class="hub-foot" id="hub-foot" hidden>
+  <div class="hub-foot-inner">
+    <span class="nf-note" id="hub-version"></span>
+    <span class="nf-note" id="hub-update-state" role="status" aria-live="polite"></span>
+    <button type="button" class="nf-btn nf-btn--text nf-btn--sm" id="hub-update-check">Check for updates</button>
+  </div>
+</footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 

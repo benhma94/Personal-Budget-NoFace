@@ -13,6 +13,7 @@ import json
 import threading
 import webbrowser
 from datetime import date
+from typing import Any
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -105,8 +106,13 @@ def make_handler(
     budget_plan_cache: BudgetPlanSourceCache | None = None,
     scenarios_path: str | Path | None = None,
     plan_evaluator: PlanEvaluator | None = None,
+    updater: Any = None,
 ) -> type[BaseHTTPRequestHandler]:
-    """Build a request-handler class closing over the hub's app objects."""
+    """Build a request-handler class closing over the hub's app objects.
+
+    `updater` is the installed app's finance_hub.updates.UpdateService; without
+    one (a dev run) /api/update reports updates as disabled.
+    """
 
     payload_path = Path(portfolio_payload_path)
     budget_workbook_path = Path(workbook_path)
@@ -182,6 +188,24 @@ def make_handler(
         def _heartbeat(self) -> dict:
             idle_monitor.beat()
             return {"ok": True}
+
+        # --------------------------------------------------------- updates --
+        def _update_status(self) -> dict:
+            return updater.status() if updater is not None else {"enabled": False}
+
+        def _update_check(self) -> dict:
+            if updater is None:
+                return {"enabled": False}
+            return updater.check_now()
+
+        def _update_restart(self) -> dict:
+            if updater is None:
+                raise ValueError("Updates are only available in the installed app")
+            if portfolio_job.status()["state"] == "running":
+                raise RuntimeError("A portfolio refresh is running - restart when it finishes")
+            # Hold the workbook lock so no Budget or Journal write is cut off.
+            with _WORKBOOK_WRITE_LOCK:
+                return updater.request_restart(self.server.shutdown)
 
         def _month_close_portfolio(self) -> dict | None:
             cached = read_cache(payload_path)
@@ -337,6 +361,8 @@ def make_handler(
                 self._send_asset("shell.html")
             elif path.startswith("/assets/"):
                 self._send_asset(path[len("/assets/"):])
+            elif path == "/api/update":
+                self._handle(self._update_status)
             elif path == "/api/budget/payload":
                 self._handle(budget_cache.get)
             elif path == "/api/budget-plan/payload":
@@ -399,6 +425,10 @@ def make_handler(
                 return
             if path == "/api/heartbeat":
                 self._handle(self._heartbeat)
+            elif path == "/api/update/check":
+                self._handle(self._update_check)
+            elif path == "/api/update/restart":
+                self._handle(self._update_restart)
             elif path == "/api/portfolio/refresh":
                 self._handle(self._portfolio_refresh)
             elif path == "/api/portfolio/price-overrides":
@@ -509,6 +539,7 @@ def run(
     port: int = 8765,
     open_browser: bool = True,
     scenarios_path: str | Path | None = None,
+    updater: Any = None,
 ) -> None:
     journal_app = JournalApp.create(workbook_path, db_path)
     budget_cache = BudgetPayloadCache(workbook_path)
@@ -516,7 +547,7 @@ def run(
     idle_monitor = IdleMonitor(timeout_seconds=_IDLE_TIMEOUT_SECONDS)
     handler = make_handler(
         journal_app, budget_cache, portfolio_job, portfolio_payload, idle_monitor, workbook_path,
-        scenarios_path=scenarios_path,
+        scenarios_path=scenarios_path, updater=updater,
     )
     server = ThreadingHTTPServer((host, port), handler)
     url = f"http://{host}:{port}/"

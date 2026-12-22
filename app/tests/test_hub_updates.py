@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+from finance_hub import updates
+from finance_hub.idle_monitor import IdleMonitor
+from finance_hub.portfolio_api import PortfolioRefreshJob
+from finance_hub.server import make_handler
+from finance_hub.updates import UpdateService
+
+from .http_server_fixture import request_json, serve
+
+
+class FakeManager:
+    def __init__(self, newer: str | None = None, error: Exception | None = None) -> None:
+        self.newer, self.error = newer, error
+        self.checks = 0
+        self.downloaded = []
+        self.applied = []
+
+    def get_current_version(self) -> str:
+        return "0.1.15"
+
+    def check_for_updates(self):
+        self.checks += 1
+        if self.error is not None:
+            raise self.error
+        if self.newer is None:
+            return None
+        return SimpleNamespace(TargetFullRelease=SimpleNamespace(Version=self.newer))
+
+    def download_updates(self, update) -> None:
+        self.downloaded.append(update)
+
+    def wait_exit_then_apply_updates(self, update, silent=False, restart=True) -> None:
+        self.applied.append((update.TargetFullRelease.Version, silent, restart))
+
+
+def _service(manager: FakeManager) -> UpdateService:
+    return UpdateService(lambda: manager, log=lambda _message: None)
+
+
+def test_up_to_date_reports_current_version():
+    service = _service(FakeManager())
+    status = service.check_now(wait=True)
+    assert status["state"] == "current"
+    assert status["current_version"] == "0.1.15"
+    assert status["available_version"] is None
+    assert status["checked_at"]
+
+
+def test_newer_version_is_downloaded_and_offered():
+    manager = FakeManager(newer="0.1.16")
+    service = _service(manager)
+    status = service.check_now(wait=True)
+    assert status["state"] == "ready"
+    assert status["available_version"] == "0.1.16"
+    assert status["release_url"].endswith("/releases/tag/v0.1.16")
+    assert len(manager.downloaded) == 1
+    # Once downloaded, another check doesn't fetch it again.
+    assert service.check_now(wait=True)["state"] == "ready"
+    assert manager.checks == 1
+
+
+def test_failed_check_is_reported_not_raised():
+    service = _service(FakeManager(error=OSError("offline")))
+    status = service.check_now(wait=True)
+    assert status["state"] == "error"
+    assert status["error"] == "offline"
+
+
+def test_failure_building_the_manager_is_reported():
+    def broken():
+        raise ImportError("velopack is not installed")
+
+    status = UpdateService(broken, log=lambda _m: None).check_now(wait=True)
+    assert status["state"] == "error"
+    assert "velopack" in status["error"]
+
+
+def test_close_without_restart_installs_silently_without_reopening():
+    manager = FakeManager(newer="0.1.16")
+    service = _service(manager)
+    service.check_now(wait=True)
+    service.apply_on_exit()
+    assert manager.applied == [("0.1.16", True, False)]
+
+
+def test_nothing_downloaded_means_nothing_applied():
+    manager = FakeManager()
+    service = _service(manager)
+    service.apply_on_exit()
+    service.check_now(wait=True)
+    service.apply_on_exit()
+    assert manager.applied == []
+
+
+def test_restart_needs_a_download():
+    service = _service(FakeManager())
+    service.check_now(wait=True)
+    with pytest.raises(ValueError):
+        service.request_restart(lambda: None)
+
+
+def test_restart_shuts_the_hub_down_then_reopens_after_install(monkeypatch):
+    monkeypatch.setattr(updates, "RESTART_DELAY_SECONDS", 0)
+    manager = FakeManager(newer="0.1.16")
+    service = _service(manager)
+    service.check_now(wait=True)
+    stopped = threading.Event()
+    status = service.request_restart(stopped.set)
+    assert status["restarting"] is True
+    assert stopped.wait(2)
+    # No more checks start once a restart is under way.
+    assert service.check_now()["state"] == "ready"
+    service.apply_on_exit()
+    assert manager.applied == [("0.1.16", True, True)]
+
+
+def test_periodic_checks_repeat_until_stopped():
+    manager = FakeManager()
+    service = UpdateService(lambda: manager, interval_seconds=0.01, log=lambda _m: None)
+    service.start()
+    deadline = threading.Event()
+    for _ in range(200):
+        if manager.checks >= 3:
+            break
+        deadline.wait(0.01)
+    service.stop()
+    assert manager.checks >= 3
+
+
+# ------------------------------------------------------------- HTTP routes --
+class FakeUpdater:
+    def __init__(self) -> None:
+        self.shutdown = None
+
+    def status(self) -> dict:
+        return {"enabled": True, "state": "ready", "available_version": "0.1.16"}
+
+    def check_now(self) -> dict:
+        return {"enabled": True, "state": "checking"}
+
+    def request_restart(self, shutdown) -> dict:
+        self.shutdown = shutdown
+        return {"enabled": True, "state": "ready", "restarting": True}
+
+
+def _handler(tmp_path, updater):
+    payload = tmp_path / "portfolio_payload.json"
+    return make_handler(
+        object(), object(), PortfolioRefreshJob(tmp_path / "portfolio.xlsx", payload),
+        payload, IdleMonitor(timeout_seconds=60), tmp_path / "Personal Budget.xlsx",
+        updater=updater,
+    )
+
+
+def test_dev_run_reports_updates_disabled(tmp_path):
+    with serve(_handler(tmp_path, None)) as base:
+        assert request_json(base, "GET", "/api/update") == (200, {"enabled": False})
+        assert request_json(base, "POST", "/api/update/check") == (200, {"enabled": False})
+        status, body = request_json(base, "POST", "/api/update/restart")
+        assert status == 400 and "installed app" in body["error"]
+
+
+def test_update_routes_reach_the_updater(tmp_path):
+    updater = FakeUpdater()
+    with serve(_handler(tmp_path, updater)) as base:
+        assert request_json(base, "GET", "/api/update")[1]["available_version"] == "0.1.16"
+        assert request_json(base, "POST", "/api/update/check")[1]["state"] == "checking"
+        status, body = request_json(base, "POST", "/api/update/restart")
+        assert status == 200 and body["restarting"] is True
+        assert callable(updater.shutdown)

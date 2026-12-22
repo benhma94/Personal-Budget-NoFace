@@ -70,6 +70,113 @@
     activate(view);
   });
 
+  // ------------------------------------------------------------ updates --
+  // The installed app checks GitHub Releases at start and once a day; a
+  // downloaded update is offered here and installs on restart or on close.
+  // Dev runs report {enabled: false} and show none of this.
+  const UPDATE_POLL_MS = 10 * 60 * 1000;
+  const UPDATE_BUSY_POLL_MS = 2000;
+  const LATER_KEY = 'noface.updateLater';
+  const banner = document.getElementById('hub-update');
+  const foot = document.getElementById('hub-foot');
+  const checkButton = document.getElementById('hub-update-check');
+  const restartButton = document.getElementById('hub-update-restart');
+  const laterButton = document.getElementById('hub-update-later');
+  const notesLink = document.getElementById('hub-update-notes');
+  const updateTitle = document.getElementById('hub-update-title');
+  const updateDetail = document.getElementById('hub-update-detail');
+  const versionLabel = document.getElementById('hub-version');
+  const stateLabel = document.getElementById('hub-update-state');
+  let updatePoll = null;
+  let restarting = false;
+
+  function checkedTime(iso) {
+    if (!iso) return '';
+    const when = new Date(iso);
+    return Number.isNaN(when.getTime()) ? '' : when.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  }
+
+  function stateText(status) {
+    const checked = checkedTime(status.checked_at);
+    switch (status.state) {
+      case 'checking': return 'Checking for updates…';
+      case 'downloading': return 'Downloading an update…';
+      case 'ready': return `NOFACE ${status.available_version} is ready to install`;
+      case 'current': return checked ? `Up to date, checked at ${checked}` : 'Up to date';
+      case 'error': return "Couldn't check for updates. Check your connection and try again.";
+      default: return '';
+    }
+  }
+
+  function renderUpdate(status) {
+    if (!status || !status.enabled) return;
+    const busy = status.state === 'checking' || status.state === 'downloading';
+    foot.hidden = false;
+    versionLabel.textContent = status.current_version ? `NOFACE ${status.current_version}` : 'NOFACE';
+    stateLabel.textContent = stateText(status);
+    stateLabel.title = status.state === 'error' && status.error ? status.error : '';
+    checkButton.hidden = status.state === 'ready';
+    checkButton.disabled = busy || restarting;
+    checkButton.setAttribute('aria-busy', busy ? 'true' : 'false');
+    if (status.state === 'ready' && !restarting) {
+      updateTitle.textContent = `NOFACE ${status.available_version} is ready.`;
+      updateDetail.textContent = 'It installs when you close NOFACE, or restart now to update.';
+      if (status.release_url && /^https:\/\//.test(status.release_url)) {
+        notesLink.href = status.release_url;
+        notesLink.hidden = false;
+      }
+      banner.hidden = sessionStorage.getItem(LATER_KEY) === status.available_version;
+    }
+    clearTimeout(updatePoll);
+    updatePoll = setTimeout(loadUpdate, busy ? UPDATE_BUSY_POLL_MS : UPDATE_POLL_MS);
+  }
+
+  function loadUpdate() {
+    if (restarting) return Promise.resolve();
+    return fetch('/api/update').then(r => r.json()).then(renderUpdate).catch(() => {});
+  }
+
+  checkButton.addEventListener('click', () => {
+    sessionStorage.removeItem(LATER_KEY);
+    checkButton.disabled = true;
+    checkButton.setAttribute('aria-busy', 'true');
+    fetch('/api/update/check', {method: 'POST'})
+      .then(r => r.json()).then(renderUpdate)
+      .catch(() => renderUpdate({enabled: true, state: 'error'}));
+  });
+
+  laterButton.addEventListener('click', () => {
+    const version = (updateTitle.textContent.match(/NOFACE (\S+) is ready/) || [])[1];
+    if (version) sessionStorage.setItem(LATER_KEY, version);
+    banner.hidden = true;
+  });
+
+  restartButton.addEventListener('click', () => {
+    const plan = window.HubBudgetPlan;
+    if (plan && typeof plan.isSaving === 'function' && plan.isSaving()) return;
+    if (plan && plan.hasUnsavedChanges && plan.hasUnsavedChanges()
+        && !confirm('Discard unsaved budget changes and restart to update?')) return;
+    restarting = true;
+    restartButton.disabled = laterButton.disabled = checkButton.disabled = true;
+    restartButton.setAttribute('aria-busy', 'true');
+    fetch('/api/update/restart', {method: 'POST'})
+      .then(r => r.json().then(body => ({ok: r.ok, body})))
+      .then(({ok, body}) => {
+        if (!ok) throw new Error(body.error || 'Restart failed');
+        updateTitle.textContent = 'Restarting to update…';
+        updateDetail.textContent = 'NOFACE reopens in a new tab in a moment. You can close this one.';
+        restartButton.hidden = laterButton.hidden = true;
+      })
+      .catch(error => {
+        restarting = false;
+        restartButton.disabled = laterButton.disabled = false;
+        restartButton.setAttribute('aria-busy', 'false');
+        updateDetail.textContent = error.message;
+      });
+  });
+
+  loadUpdate();
+
   const requested = location.hash.replace('#', '') || localStorage.getItem('financeHub.tab') || 'budget';
   const initial = VIEWS.includes(requested) ? requested : 'budget';
   if (location.hash.replace('#', '') === initial) activate(initial);
