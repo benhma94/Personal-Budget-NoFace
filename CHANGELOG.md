@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.16 — 2026-12-22
+
+Version 0.1.15 → 0.1.16.
+
+- Fix the update check interval in a hub.js comment
+- Check for updates once a day instead of every six hours
+- Offer in-app updates: banner, manual check and restart to update
+
+Drafted from commit messages by the publish workflow.
+
 ## 0.1.15 — 2026-12-22
 
 Version 0.1.14 → 0.1.15.

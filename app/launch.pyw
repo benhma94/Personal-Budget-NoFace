@@ -37,8 +37,6 @@ from pathlib import Path
 FROZEN = bool(getattr(sys, "frozen", False))
 # Read-only files shipped with the app: this folder, or the PyInstaller bundle.
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-UPDATE_REPOSITORY = "https://github.com/benhma94/Personal-Budget-NoFace"
-UPDATE_CHANNEL = "win-x64"  # must match --channel in scripts\build_windows.ps1
 WORKBOOK = "Personal Budget.xlsx"
 EXAMPLES = {
     WORKBOOK: "Personal Budget Template.xlsx",
@@ -282,49 +280,6 @@ def seed_examples(data: Path, examples: Path) -> list[str]:
     return seeded
 
 
-class Updater:
-    """Background Velopack check and download; the update installs once NOFACE exits.
-
-    Every failure (not installed, offline, rate-limited) is logged and ignored:
-    updates must never stop the app from running.
-    """
-
-    def __init__(self, repository: str = UPDATE_REPOSITORY) -> None:
-        self.repository = repository
-        self.manager = None
-        self.update = None
-        self.thread = threading.Thread(target=self._check, daemon=True)
-
-    def _check(self) -> None:
-        try:
-            import velopack
-
-            manager = velopack.UpdateManager(
-                velopack.GithubSource(self.repository),
-                velopack.UpdateOptions(
-                    AllowVersionDowngrade=False,
-                    MaximumDeltasBeforeFallback=-1,
-                    ExplicitChannel=UPDATE_CHANNEL,
-                ),
-            )
-            update = manager.check_for_updates()
-            if update is None:
-                return
-            manager.download_updates(update)
-            self.manager, self.update = manager, update
-            print(f"NOFACE {update.TargetFullRelease.Version} downloaded; it installs on exit.")
-        except Exception as error:
-            print(f"Update check skipped: {error}")
-
-    def apply_on_exit(self) -> None:
-        if self.update is None:
-            return
-        try:
-            self.manager.wait_exit_then_apply_updates(self.update, silent=True, restart=False)
-        except Exception as error:
-            print(f"Update install skipped: {error}")
-
-
 def smoke_test() -> int:
     """Packaging check for CI: deferred imports and bundled files are present."""
     import finance_hub.server
@@ -431,9 +386,12 @@ def _serve(argv: list[str], data: Path) -> int:
             os.environ.setdefault(name, value)
         LOG_PATH.parent.mkdir(exist_ok=True)
         sys.stdout = sys.stderr = open(LOG_PATH, "w", encoding="utf-8", buffering=1)
-        updater = Updater() if FROZEN else None
-        if updater is not None:
-            updater.thread.start()
+        updater = None
+        if FROZEN:
+            from finance_hub.updates import UpdateService
+
+            updater = UpdateService()
+            updater.start()
         from finance_hub.cli import main as hub_main
 
         code = hub_main([
@@ -442,7 +400,7 @@ def _serve(argv: list[str], data: Path) -> int:
             "--portfolio-payload", str(data / "portfolio_payload.json"),
             "--db", str(data / "journal_entry.sqlite"),
             *argv,
-        ])
+        ], updater=updater)
         if updater is not None:
             updater.apply_on_exit()
     finally:

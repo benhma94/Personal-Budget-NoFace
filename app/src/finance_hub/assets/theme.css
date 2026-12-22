@@ -43,6 +43,16 @@
 .hub-nav button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; border-radius: var(--radius-control); }
 .hub-nav button.active, .hub-nav button[aria-current="page"] { color: var(--color-ink); border-bottom-color: var(--color-accent); }
 
+/* Update notice: a band under the top bar while a downloaded update waits;
+   the version line and manual check sit at the foot of every view. */
+.hub-update { background: var(--color-paper-3); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.hub-update-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); max-width: var(--container); margin-inline: auto; padding: var(--space-xs) var(--gutter); }
+.hub-update-text { margin: 0; min-width: 0; color: var(--color-ink-2); }
+.hub-update-text strong { color: var(--color-ink); font-weight: 600; }
+.hub-update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.hub-foot-inner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); max-width: var(--container); margin-inline: auto; padding: 0 var(--gutter) var(--space-lg); }
+.hub-foot-inner .nf-note { font-variant-numeric: tabular-nums; }
+
 .hub-view { display: none; }
 .hub-view.active { display: block; }
 

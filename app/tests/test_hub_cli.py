@@ -116,10 +116,6 @@ def test_seed_examples_copies_only_missing_workbooks(tmp_path):
     assert launch.seed_examples(data, examples) == []
 
 
-def test_updater_without_an_update_does_nothing():
-    launch.Updater().apply_on_exit()  # no download yet: must not raise
-
-
 def test_data_dir_prefers_noface_home_then_saved_choice(tmp_path):
     saved = {"data_dir": str(tmp_path / "picked")}
     assert launch.data_dir({"NOFACE_HOME": str(tmp_path)}, saved) == tmp_path / "data"
