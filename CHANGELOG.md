@@ -4,11 +4,9 @@
 
 Version 0.1.15 → 0.1.16.
 
-- Fix the update check interval in a hub.js comment
-- Check for updates once a day instead of every six hours
-- Offer in-app updates: banner, manual check and restart to update
-
-Drafted from commit messages by the publish workflow.
+- In-app updates: when a new version is downloaded, a banner offers "Restart to update" (or it installs when you close NOFACE)
+- Every view shows the installed version and a "Check for updates" button
+- While open, NOFACE checks for updates once a day
 
 ## 0.1.15 — 2026-12-22
 
