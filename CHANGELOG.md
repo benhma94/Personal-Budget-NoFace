@@ -9,8 +9,6 @@ Version 0.1.14 → 0.1.15.
 - Add tax-aware Canadian retirement planning
 - Link Budget edits to Retirement odds, with named scenarios
 - Journal: local categorizer with confidence scores and a review queue
-- Add Claude Code automations: privacy guard, related-test hook, skills, agents, MCP config
-- Track shared .claude config
 
 Drafted from commit messages by the publish workflow.
 
