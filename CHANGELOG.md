@@ -4,9 +4,9 @@
 
 Version 0.1.17 → 0.1.18.
 
-- Plainer app text: cut repeated help, developer wording and mixed error phrasing (#12)
-
-Drafted from commit messages by the publish workflow.
+- Clearer text throughout the app: shorter help notes and plainer wording
+- Error messages read the same way everywhere, and most now say what to do next
+- Counts read correctly in the singular and plural
 
 ## 0.1.17 — 2026-12-23
 
