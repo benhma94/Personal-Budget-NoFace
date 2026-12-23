@@ -472,16 +472,16 @@ window.HubRetirement = (() => {
       const current = readInputs();
       if (differs(current.starting_portfolio, live.defaults.starting_portfolio, .005) ||
           differs(current.annual_spending, live.defaults.annual_spending, .005)) {
-        messages.push('Using saved or edited portfolio/spending values; live source values remain above.');
+        messages.push('Using your edited portfolio and spending. Live values are shown above.');
       }
       if (differs(current.nominal_return, live.defaults.nominal_return, .00005)) {
-        messages.push('Using a saved or edited growth rate instead of the portfolio-derived default.');
+        messages.push('Growth rate is your own value. Clear it to use the portfolio default.');
       }
       if (differs(current.annual_volatility, live.defaults.annual_volatility, .00005)) {
-        messages.push('Using a saved or edited volatility instead of the portfolio-derived default.');
+        messages.push('Volatility is your own value. Clear it to use the portfolio default.');
       }
       if (!current.date_of_birth) {
-        messages.push('Add date of birth to use the selected plan-through age; until then the legacy 60-year horizon is retained.');
+        messages.push('Add a date of birth to use the plan-through age. Until then the plan runs 60 years.');
       }
       if (current.retirement_start_date !== live.defaults.retirement_start_date) {
         messages.push(`Retirement withdrawals are delayed until ${formatDate(current.retirement_start_date)}.`);
@@ -837,7 +837,7 @@ window.HubRetirement = (() => {
     const income = data.summary.annual_income_at_retirement;
     $('rt-withdrawal-basis').textContent = spending != null && income != null
       ? `At retirement (${formatDate(data.retirement_start_date)}): ${money(spending)}/yr spending minus ${money(income)}/yr income, including CPP/OAS payable by that date. Benefits starting later reduce future draws from their start dates.`
-      : `At retirement (${formatDate(data.retirement_start_date)}), using income active on that date. Restart run.bat and reload to show the spending and income breakdown.`;
+      : `At retirement (${formatDate(data.retirement_start_date)}), using income active on that date. Restart NOFACE to see the spending and income breakdown.`;
     $('rt-net-gap').textContent = money(data.summary.net_spending_gap);
     $('rt-gross-draw').textContent = money(data.summary.gross_annual_draw);
     $('rt-withdrawal-rate').textContent = percent(data.summary.initial_withdrawal_rate);
@@ -879,7 +879,7 @@ window.HubRetirement = (() => {
     const chosen = tax.strategies.find(row => row.selected);
     $('rt-order-note').textContent = tax.withdrawal_order === 'auto'
       ? `Each order runs on the base return in ${tax.province_name}. The one that lasts longest is used above; ties go to the larger after-tax estate.`
-      : `You picked "${(chosen?.short_label || "")}". Pick "Pick the order that lasts longest" to let the planner choose.`;
+      : `You chose "${(chosen?.short_label || "")}". Switch to "Pick the order that lasts longest" to let NOFACE choose.`;
     $('rt-order-rows').replaceChildren(...tax.strategies.map(row => {
       const tr = document.createElement('tr');
       if (row.selected) tr.classList.add('is-selected');
@@ -948,9 +948,9 @@ window.HubRetirement = (() => {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(inputs),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Unable to calculate the forecast.');
+      if (!response.ok) throw new Error(data.error || 'Couldn\'t calculate the forecast. Check the inputs, then reload the page.');
       if (!data.probabilistic) {
-        throw new Error('The running finance server predates the probabilistic planner. Close it, restart NOFACE, then reload this page.');
+        throw new Error('This forecast needs a fresh start: restart NOFACE, then reload this page.');
       }
       if (sequence !== requestSequence) return;
       $('rt-error').textContent = '';
@@ -1026,9 +1026,9 @@ window.HubRetirement = (() => {
     try {
       const response = await fetch('/api/retirement/defaults');
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Unable to load retirement source data.');
+      if (!response.ok) throw new Error(data.error || 'Couldn\'t load retirement data. Reload the page to try again.');
       if (data.defaults.annual_volatility == null) {
-        throw new Error('The running finance server is out of date. Close it, restart NOFACE, then reload this page.');
+        throw new Error('This tab needs a fresh start: restart NOFACE, then reload this page.');
       }
       live = data;
       renderTaxOptions();

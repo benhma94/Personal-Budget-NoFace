@@ -355,7 +355,7 @@ window.HubBudgetPlan = (() => {
       }),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'Unable to estimate the retirement impact.');
+    if (!response.ok) throw new Error(data.error || 'Couldn\'t estimate the retirement impact');
     return data;
   }
 
@@ -402,7 +402,7 @@ window.HubBudgetPlan = (() => {
     try {
       const response = await fetch('/api/scenarios');
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to load scenarios.');
+      if (!response.ok) throw new Error(data.error || 'Couldn\'t load scenarios. Reload the page to try again.');
       scenarios = data.scenarios || [];
     } catch (error) {
       scenarios = [];
@@ -414,13 +414,13 @@ window.HubBudgetPlan = (() => {
     if (!plan) return;
     const name = $('bp-scenario-name').value.trim();
     if (!name) {
-      toast('Name the scenario first.', false);
+      toast('Name the scenario first', false);
       $('bp-scenario-name').focus();
       return;
     }
     const changes = budgetChanges();
     if (!Object.keys(changes).length) {
-      toast('Edit at least one budget cell before saving a scenario.', false);
+      toast('Edit at least one budget cell before saving a scenario', false);
       return;
     }
     const button = $('bp-scenario-save');
@@ -435,7 +435,7 @@ window.HubBudgetPlan = (() => {
         }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to save the scenario.');
+      if (!response.ok) throw new Error(data.error || 'Couldn\'t save the scenario. Try again.');
       $('bp-scenario-name').value = '';
       await loadScenarios();
       toast(`Saved scenario “${data.name}”. Compare it on the Retirement tab.`, true);
@@ -485,7 +485,7 @@ window.HubBudgetPlan = (() => {
 
   function fillBlanksWithSuggestions() {
     if (!plan) {
-      toast('Budget plan is still loading.', false);
+      toast('Budget plan is still loading', false);
       return;
     }
     let filled = 0;
@@ -552,7 +552,7 @@ window.HubBudgetPlan = (() => {
   async function save() {
     if (saving) return;
     if (Object.keys(invalid).some(category => Object.keys(invalid[category]).length > 0)) {
-      toast('Fix invalid budget values before saving.', false);
+      toast('Fix invalid budget values before saving', false);
       const firstInvalid = document.querySelector('.bp-input.invalid');
       if (firstInvalid) firstInvalid.focus();
       return;
@@ -570,7 +570,7 @@ window.HubBudgetPlan = (() => {
         body: JSON.stringify({updates}),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || `Save failed (${response.status})`);
+      if (!response.ok) throw new Error(data.error || `Couldn't save the budget (${response.status})`);
       if (currentSave !== saveSequence || savedYear !== year) return;
       // The write succeeded even if the following refresh fails. Keep the
       // baseline current so a later edit can revert a just-saved value.
@@ -606,7 +606,7 @@ window.HubBudgetPlan = (() => {
       const response = await fetch(`/api/budget-plan/payload?year=${encodeURIComponent(requestedYear)}`);
       const data = await response.json().catch(() => ({}));
       if (currentRequest !== requestSequence || requestedYear !== year) return false;
-      if (!response.ok) throw new Error(data.error || 'Unable to load budget plan.');
+      if (!response.ok) throw new Error(data.error || 'Couldn\'t load the budget plan. Reload the page to try again.');
       if (Number(data.year) !== Number(requestedYear)) throw new Error('Loaded budget plan year does not match the requested year.');
       plan = data;
       $('bp-status').textContent = `Editing ${plan.workbook}`;
@@ -618,7 +618,7 @@ window.HubBudgetPlan = (() => {
         // internal state can't drift apart after a failed prev/next click.
         if (plan) year = plan.year;
         $('bp-year-label').textContent = String(year);
-        $('bp-status').textContent = 'Failed to load budget plan';
+        $('bp-status').textContent = 'Couldn\'t load the budget plan';
         toast(error.message, false);
       }
       return false;

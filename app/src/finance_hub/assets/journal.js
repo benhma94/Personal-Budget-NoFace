@@ -268,7 +268,7 @@ function showMappingForm(filename,text,sniff,existing){
       el.innerHTML=res.samples.map(s=>
         `<div class="date-preview-row ${s.parsed?'ok':'bad'}">${esc(s.raw)} → ${s.parsed?esc(s.parsed):'no match'}</div>`
       ).join('');
-    }catch(e){if(token===previewToken)el.innerHTML='<div class="hint nf-note">Could not preview dates.</div>'}
+    }catch(e){if(token===previewToken)el.innerHTML='<div class="hint nf-note">Couldn\'t preview dates</div>'}
   }
   const scheduleDatePreview=()=>{clearTimeout(previewTimer);previewTimer=setTimeout(updateDatePreview,300)};
   $('#m-date').addEventListener('change',scheduleDatePreview);
@@ -317,7 +317,7 @@ async function commitImport(text,ref,meta){
       fingerprints, filename:meta.filename, text, sniff:meta.sniff,
     });
     await loadTransactions();
-    toast(`${meta.note||''}Imported ${result.new} new transaction(s)`,true);
+    toast(`${meta.note||''}Imported ${result.new} new ${result.new===1?'transaction':'transactions'}`,true);
     render();
     return true;
   }catch(e){toast(e.message,false);return false}
@@ -372,7 +372,7 @@ async function handlePortfolioFile(file){
     try{
       const result=await api('POST','/api/portfolio/import',{text});
       State.importLog.unshift({
-        summary:`Portfolio: saved ${result.saved_as} (${result.new_rows ?? result.rows} new of ${result.rows} activities) — press Refresh on the Portfolio tab`,
+        summary:`Portfolio: saved ${result.saved_as}, ${result.new_rows ?? result.rows} new of ${result.rows} activities. Press Refresh on the Portfolio tab.`,
         fingerprints:[], filename:file.name, portfolio:true,
       });
       toast(`Saved ${result.saved_as}`,true);
@@ -740,7 +740,7 @@ function renderClose(){
     <div class="row row-center">
       <button type="button" class="nf-btn" id="close-calculate">Calculate preview</button>
       <button type="button" class="nf-btn nf-btn--primary" id="close-stage" ${State.closeData.can_stage&&!State.closeDirty?'':'disabled'}>Stage adjustments</button>
-      <span class="hint nf-note" id="close-preview-state" role="status">${State.closeDirty?'Inputs changed — calculate a new preview before staging.':`Entries will be dated ${esc(State.closeData.closing_date)}.`}</span>
+      <span class="hint nf-note" id="close-preview-state" role="status">${State.closeDirty?'Inputs changed. Calculate a new preview before staging.':`Entries will be dated ${esc(State.closeData.closing_date)}.`}</span>
     </div>
   </section>`;
 }
@@ -766,7 +766,7 @@ function markCloseDirty(){
   State.closeDirty=true;
   const stage=$('#close-stage'), state=$('#close-preview-state');
   if(stage)stage.disabled=true;
-  if(state)state.textContent='Inputs changed — calculate a new preview before staging.';
+  if(state)state.textContent='Inputs changed. Calculate a new preview before staging.';
 }
 
 function wireClose(){
@@ -796,7 +796,7 @@ function wireClose(){
       State.preview=await api('GET',`/api/post/preview?posting_date=${encodeURIComponent(State.postingDate)}`);
       State.tab='post';
       await render();
-      toast(`Staged ${result.staged_count} month-close adjustment(s)`,true);
+      toast(`Staged ${result.staged_count} month-close ${result.staged_count===1?'adjustment':'adjustments'}`,true);
     }catch(error){toast(error.message,false)}
   });
 }
@@ -850,7 +850,7 @@ function wireManual(){
       if(!Number.isFinite(l.amount)||l.amount<=0){toast(`Line ${n}: amount must be greater than zero`,false);return}
       if(!l.note){toast(`Line ${n}: a note is required`,false);return}
     }
-    if(!confirm(`Write ${lines.length} line(s) to Personal Budget.xlsx now?`))return;
+    if(!confirm(`Write ${lines.length} ${lines.length===1?'line':'lines'} to Personal Budget.xlsx now?`))return;
     try{
       const result=await api('POST','/api/journal/manual',{lines});
       toast(`Wrote ${result.line_count} line(s): rows ${result.first_row}–${result.last_row}`,true);
@@ -877,7 +877,7 @@ function renderPost(){
     ${p.skipped.length?`<div class="hint nf-note">${p.skipped.length} categorized row(s) skipped (no category or zero amount) — check the Review tab.</div>`:''}
     ${p.lines.length?`<div class="table-wrap nf-table-wrap"><table class="nf-table"><thead><tr><th>Debit</th><th>Credit</th><th class="num">Amount</th><th>Note</th><th class="num">Components</th></tr></thead><tbody>
       ${p.lines.map(l=>`<tr><td>${esc(l.debit)}</td><td>${esc(l.credit)}</td><td class="num">${money(l.amount)}</td><td class="wrap">${esc(l.note)}</td><td class="num muted">${l.components.length}</td></tr>`).join('')}
-    </tbody></table></div>`:emptyState('Nothing to post yet — categorize some transactions first.','')}
+    </tbody></table></div>`:emptyState('Nothing to post yet. Categorize transactions on Review first.','')}
   </section>`:''}
   <section class="nf-panel">
     <div class="nf-panel-head"><h2 class="nf-panel-title">Recent batches</h2></div>
@@ -1137,8 +1137,8 @@ $$('#tabs button').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.ta
     $('#workbook-status').textContent=`${State.accounts.length} accounts loaded from Ledger`;
     await render();
   }catch(e){
-    $('#workbook-status').textContent='Failed to load — is the workbook open elsewhere?';
-    $('#view').innerHTML=`<section class="nf-panel"><div class="nf-state nf-state--error" role="alert"><div class="nf-state-title">Could not load the journal</div><p>${esc(e.message)}</p><p>Close the workbook in Excel if it is open, then reload the page.</p></div></section>`;
+    $('#workbook-status').textContent='Couldn\'t load the journal. Close the workbook in Excel, then reload.';
+    $('#view').innerHTML=`<section class="nf-panel"><div class="nf-state nf-state--error" role="alert"><div class="nf-state-title">Couldn't load the journal</div><p>${esc(e.message)}</p><p>Close the workbook in Excel if it is open, then reload the page.</p></div></section>`;
     toast(e.message,false);
   }
 })();

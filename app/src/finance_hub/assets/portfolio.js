@@ -537,10 +537,10 @@ window.HubPortfolio = (() => {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({overrides: rows}),
       });
       const data = await res.json();
-      if (!res.ok) { renderOverrides(data.error || 'Save failed.'); return; }
+      if (!res.ok) { renderOverrides(data.error || 'Couldn\'t save manual prices. Try again.'); return; }
       overrides = data.overrides || [];
       $('pf-overrides-toggle').textContent = `Manual prices (${overrides.length})`;
-      closeOverrides('Saved — press Refresh from LSEG to revalue.');
+      closeOverrides('Saved. Press Refresh from LSEG to revalue.');
       if (D) renderTable();
     } catch (e) {
       renderOverrides('Lost contact with the server: ' + e.message);
@@ -562,12 +562,12 @@ window.HubPortfolio = (() => {
       const res = await fetch('/api/portfolio/refresh', {method:'POST'});
       const data = await res.json();
       if (!res.ok) {
-        $('pf-refresh-status').textContent = data.error || 'Refresh failed to start.';
+        $('pf-refresh-status').textContent = data.error || 'Couldn\'t start the refresh. Check that LSEG Workspace is open.';
         setRefreshing(false);
         return;
       }
     } catch (e) {
-      $('pf-refresh-status').textContent = 'Refresh failed to start: ' + e.message;
+      $('pf-refresh-status').textContent = 'Couldn\'t start the refresh: ' + e.message;
       setRefreshing(false);
       return;
     }
@@ -619,8 +619,8 @@ window.HubPortfolio = (() => {
       data = await res.json();
       if (!res.ok) throw new Error(data.error || 'The server answered ' + res.status + '.');
     } catch (e) {
-      $('pf-load-error-text').textContent = 'The cached portfolio could not be read (' + e.message +
-        '). Check that the hub is still running, then try again.';
+      $('pf-load-error-text').textContent = 'Couldn\'t read the cached portfolio (' + e.message +
+        '). Check that NOFACE is still open, then try again.';
       showState('error');
       return;
     }

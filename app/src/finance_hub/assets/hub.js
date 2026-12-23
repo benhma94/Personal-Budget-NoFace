@@ -167,7 +167,7 @@
     fetch('/api/update/restart', {method: 'POST'})
       .then(r => r.json().then(body => ({ok: r.ok, body})))
       .then(({ok, body}) => {
-        if (!ok) throw new Error(body.error || 'Restart failed');
+        if (!ok) throw new Error(body.error || 'Couldn\'t restart. Close NOFACE and open it again to update.');
         updateTitle.textContent = 'Restarting to update…';
         updateDetail.textContent = 'NOFACE reopens in a new tab in a moment. You can close this one.';
         restartButton.hidden = laterButton.hidden = true;

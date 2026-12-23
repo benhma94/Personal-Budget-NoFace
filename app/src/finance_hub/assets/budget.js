@@ -97,7 +97,7 @@ window.HubBudget = (() => {
 
   function investmentContext(value,operatingIncome){
     const combined=value+operatingIncome;
-    if(value>0&&combined>0)return {text:`${(value/combined*100).toFixed(1)}% of combined economic income`,value:null};
+    if(value>0&&combined>0)return {text:`${(value/combined*100).toFixed(1)}% of income incl. investment gain / loss`,value:null};
     if(value<0&&operatingIncome>0)return {text:`Offsets ${(Math.abs(value/operatingIncome)*100).toFixed(1)}% of operating income`,value:null};
     if(value===0)return {text:'No investment gain or loss',value:null};
     return {text:'Investment result for the selected period',value:null};
@@ -318,7 +318,7 @@ window.HubBudget = (() => {
     try{
       const response=await fetch('/api/budget/transactions?'+params);
       const data=await response.json();
-      if(!response.ok)throw new Error(data.error||'Unable to load transactions.');
+      if(!response.ok)throw new Error(data.error||'Couldn\'t load transactions. Try again.');
       if(sequence!==drill.request)return;
       drill.total=data.total;
       renderDrill(data.items);
@@ -543,7 +543,7 @@ window.HubBudget = (() => {
 
   async function init(){
     const res=await fetch('/api/budget/payload');
-    if(!res.ok){const err=await res.json().catch(()=>({}));$('asof').textContent='Failed to load budget data: '+(err.error||res.status);return}
+    if(!res.ok){const err=await res.json().catch(()=>({}));$('asof').textContent='Couldn\'t load budget data: '+(err.error||res.status);return}
     D=await res.json();
     period=D.latest_period;
     setPeriodBounds();

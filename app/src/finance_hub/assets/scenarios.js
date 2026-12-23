@@ -86,7 +86,7 @@ window.HubScenarios = (() => {
       });
       const data = await response.json().catch(() => ({}));
       if (current !== sequence) return;
-      if (!response.ok) throw new Error(data.error || 'Unable to compare scenarios.');
+      if (!response.ok) throw new Error(data.error || 'Couldn\'t compare scenarios. Reload the page to try again.');
       render(data);
     } catch (error) {
       if (current === sequence) message(error.message);
@@ -107,7 +107,7 @@ window.HubScenarios = (() => {
     try {
       const response = await fetch('/api/scenarios/' + encodeURIComponent(name), {method: 'DELETE'});
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to delete the scenario.');
+      if (!response.ok) throw new Error(data.error || 'Couldn\'t delete the scenario. Try again.');
       compare();
     } catch (error) {
       message(error.message);

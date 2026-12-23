@@ -133,7 +133,7 @@
           <button type="button" class="nf-stat income-source drill-trigger" id="income-drill"><span class="nf-stat-label source-name">Operating income</span><span class="nf-stat-value value" id="income"></span><span class="nf-stat-note compare" id="income-cmp"></span></button>
           <button type="button" class="nf-stat income-source drill-trigger" id="investment-income-drill"><span class="nf-stat-label source-name">Investment gain / loss</span><span class="nf-stat-value value" id="investment-income"></span><span class="nf-stat-note compare" id="investment-income-cmp"></span></button>
         </div>
-        <div class="income-combined"><span>Combined economic income</span><strong id="income-combined"></strong></div>
+        <div class="income-combined"><span>Income incl. investment gain / loss</span><strong id="income-combined"></strong></div>
       </div>
       <button type="button" class="nf-stat drill-trigger" id="spending-drill"><span class="nf-stat-label label">Spending</span><span class="nf-stat-value value" id="spending"></span><span class="nf-stat-note compare" id="spending-cmp"></span></button>
       <div class="nf-stat"><div class="nf-stat-label label">Operating surplus / deficit</div><div class="nf-stat-value value" id="surplus"></div><div class="nf-stat-note compare" id="surplus-cmp"></div></div>
@@ -213,7 +213,7 @@
     <section class="nf-panel" id="pf-empty" hidden>
       <div class="nf-state nf-state--empty">
         <div class="nf-state-title">No cached portfolio data yet.</div>
-        <p class="pf-state-text">Upload your Wealthsimple activities export under Journal → Import → Portfolio transactions, then open LSEG Workspace and press Refresh above to run the pipeline.</p>
+        <p class="pf-state-text">Upload your Wealthsimple activities export under Journal → Import → Portfolio transactions, then open LSEG Workspace and press Refresh from LSEG above.</p>
       </div>
     </section>
 
@@ -229,7 +229,7 @@
       </section>
       <details class="nf-disclosure info-disclosure">
         <summary>Money-weighted and time-weighted returns</summary>
-        <p class="nf-disclosure-body">Since-Inception, 1Y, and YTD figures are money-weighted returns: they reflect the return on your actual invested dollars, accounting for when you contributed or withdrew cash. The Return Window and Performance by Horizon sections below use time-weighted returns instead, which strip out contribution timing so they're fair for comparing against the benchmark.</p>
+        <p class="nf-disclosure-body">Since-inception, 1Y and YTD are money-weighted: they count when you added or took out cash. Return window and Performance by horizon are time-weighted, so they compare fairly with the benchmark.</p>
       </details>
 
       <section class="nf-panel return-window">
@@ -249,7 +249,7 @@
         </div>
         <details class="nf-disclosure info-disclosure">
           <summary>Time-weighted returns</summary>
-          <p class="nf-disclosure-body">This window uses time-weighted returns, which exclude the effect of contribution and withdrawal timing — the standard basis for comparing your portfolio against the benchmark blend.</p>
+          <p class="nf-disclosure-body">Time-weighted, so deposits and withdrawals don't skew the comparison with the benchmark blend.</p>
         </details>
         <p class="nf-note method-note" id="benchmark-method"></p>
         <div class="window-error" id="pf-window-error" role="alert"></div>
@@ -267,7 +267,7 @@
           <div class="nf-panel-head"><h2 class="nf-panel-title">Performance by horizon</h2></div>
           <details class="nf-disclosure info-disclosure">
             <summary>Time-weighted returns</summary>
-            <p class="nf-disclosure-body">These figures use time-weighted returns, which exclude the effect of contribution and withdrawal timing — the standard basis for comparing your portfolio against the benchmark blend.</p>
+            <p class="nf-disclosure-body">Time-weighted, so deposits and withdrawals don't skew the comparison with the benchmark blend.</p>
           </details>
           <p class="nf-note method-note">Contributions and withdrawals are excluded so horizons are directly comparable. YTD is cumulative; 1Y, 3Y, 5Y, and since-inception returns are annualized.</p>
           <div class="nf-table-wrap">
@@ -291,7 +291,7 @@
       </section>
 
       <section class="nf-panel">
-        <div class="nf-panel-head"><h2 class="nf-panel-title">Portfolio value (CAD)</h2><span class="nf-note">Hover to see net contributions</span></div>
+        <div class="nf-panel-head"><h2 class="nf-panel-title">Portfolio value (CAD)</h2><span class="nf-note">Tap or hover for net contributions</span></div>
         <div class="chart-wrap"><canvas id="value-chart" role="img" aria-label="Area chart of portfolio value in CAD over the chosen window, with net contributions on hover"></canvas></div>
       </section>
 
@@ -361,7 +361,7 @@
     <header class="nf-head">
       <div class="nf-head-text">
         <h1 class="nf-title">Retirement</h1>
-        <div class="nf-status">A 10,000-path probability range, with fixed-return stress cases for context.</div>
+        <div class="nf-status">10,000 simulated markets, plus three fixed-return cases</div>
       </div>
       <div class="nf-controls">
         <button type="button" class="nf-btn" id="rt-reset">Reset to live data</button>
@@ -436,7 +436,7 @@
             <p class="assumption-help" id="rt-contribution-source"></p>
             <p class="assumption-help" id="rt-growth-source"></p>
             <p class="assumption-help" id="rt-volatility-source"></p>
-            <p class="assumption-help">Base spending applies from retirement when no dated spending rows are entered. Additional base income applies from retirement alongside dated income rows. Once benefit timing is calculated, CPP/OAS is included separately from its selected start dates in the income calculations and wealth forecast; a zero base income does not exclude those benefits. See the combined annual CPP/OAS estimate below. Other income rows are treated as after-tax and inflation-indexed.</p>
+            <p class="assumption-help">Base spending applies from retirement when no dated spending rows are entered. Additional base income applies from retirement alongside dated income rows. CPP and OAS are added from their own start dates, even when base income is zero (see the estimate below). Other income rows are treated as after-tax and inflation-indexed.</p>
             <p class="assumption-help">With a date of birth, CPP and OAS are taxed as income, and each year's tax is worked out from your province's brackets, the basic, age and pension credits, the OAS clawback and RRIF minimums from age 72. Non-registered sales are taxed on half the gain above cost base. The account balances set the mix; the starting portfolio sets the total. Contributions go in at the same mix. Brackets are assumed to rise with inflation, so every figure is in today's dollars.</p>
           </div>
         </details>
@@ -590,7 +590,7 @@
       </div>
     </div>
 
-    <p class="nf-note retirement-disclaimer">Illustrative planning output, not a guarantee. CPP/OAS uses published average/maximum benefit amounts rather than an individual entitlement. Tax uses <span id="rt-tax-year">2026</span> federal and provincial tables for a single filer; pension splitting, dividends, GIS and provincial low-income credits outside Ontario are not modelled. All amounts are in today's dollars.</p>
+    <p class="nf-note retirement-disclaimer">Illustrative planning output, not a guarantee. CPP and OAS use published average and maximum amounts, not your own Service Canada statement. Tax uses <span id="rt-tax-year">2026</span> federal and provincial tables for a single filer; pension splitting, dividends, GIS and provincial low-income credits outside Ontario are not modelled. All amounts are in today's dollars.</p>
   </div>
 </section>
 
