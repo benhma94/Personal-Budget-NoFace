@@ -10,6 +10,7 @@ to 127.0.0.1 only — this is a single-user local tool, not a network service.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import webbrowser
 from datetime import date
@@ -43,6 +44,7 @@ from .portfolio_api import (
     stale_days,
 )
 from .retirement import build_retirement_defaults, forecast_retirement
+from .settings import app_version, describe_files
 
 _ASSET_DIR = Path(__file__).parent / "assets"
 # Budget and Journal both replace the same ZIP package. Serialize the whole
@@ -59,7 +61,7 @@ _ASSET_MIME = {
 # URL, so there's no path-traversal surface to worry about.
 _ASSETS = {
     "shell.html",
-    "theme.css", "tokens.css", "base.css", "hub.js", "combobox.js",
+    "theme.css", "tokens.css", "base.css", "hub.js", "settings.js", "combobox.js",
     "budget.css", "budget.js",
     "budget-plan.css", "budget-plan.js",
     "retirement.css", "retirement.js", "scenarios.js",
@@ -80,6 +82,32 @@ _ERROR_STATUS: dict[type[Exception], HTTPStatus] = {
     RowConflictError: HTTPStatus.CONFLICT,
     VerificationError: HTTPStatus.INTERNAL_SERVER_ERROR,
 }
+
+
+# Only the hub's own page may call the API. A Host check stops DNS rebinding
+# (another site's name pointed at 127.0.0.1), and an Origin check on writes
+# stops a page on another site from POSTing to the hub in the background.
+_LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "[::1]"}
+
+
+def _hostname(host_header: str) -> str:
+    host = host_header.strip().lower()
+    if host.startswith("["):
+        return host.split("]", 1)[0] + "]"
+    return host.rsplit(":", 1)[0] if ":" in host else host
+
+
+def is_local_request(headers: Any, *, write: bool) -> bool:
+    """True when the request comes from the hub's own page on this machine."""
+    host = headers.get("Host")
+    if not host or _hostname(host) not in _LOCAL_HOSTNAMES:
+        return False
+    origin = headers.get("Origin")
+    if write and origin is not None:
+        parts = urlsplit(origin)
+        if parts.scheme != "http" or parts.netloc.lower() != host.strip().lower():
+            return False
+    return True
 
 
 def _status_for(exc: Exception) -> HTTPStatus:
@@ -107,11 +135,15 @@ def make_handler(
     scenarios_path: str | Path | None = None,
     plan_evaluator: PlanEvaluator | None = None,
     updater: Any = None,
+    data_settings: Any = None,
+    db_path: str | Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build a request-handler class closing over the hub's app objects.
 
     `updater` is the installed app's finance_hub.updates.UpdateService; without
-    one (a dev run) /api/update reports updates as disabled.
+    one (a dev run) /api/update reports updates as disabled. `data_settings` is
+    the installed app's finance_hub.settings.DataFolderService; without one the
+    Settings panel shows the data paths read-only.
     """
 
     payload_path = Path(portfolio_payload_path)
@@ -206,6 +238,45 @@ def make_handler(
             # Hold the workbook lock so no Budget or Journal write is cut off.
             with _WORKBOOK_WRITE_LOCK:
                 return updater.request_restart(self.server.shutdown)
+
+        # -------------------------------------------------------- settings --
+        def _settings(self) -> dict:
+            files = [
+                ("Budget workbook", budget_workbook_path),
+                ("Portfolio workbook", Path(portfolio_job.workbook_path)),
+                ("Portfolio cache", payload_path),
+            ]
+            if db_path is not None:
+                files.insert(2, ("Journal database", Path(db_path)))
+            data: dict[str, Any] = {
+                "folder": str(budget_workbook_path.parent),
+                "files": describe_files(files),
+            }
+            if data_settings is not None:
+                data.update(data_settings.status())
+            else:
+                data.update({
+                    "editable": False,
+                    "locked_reason": (
+                        "Set by the NOFACE_HOME environment variable."
+                        if os.environ.get("NOFACE_HOME")
+                        else "Set on the command line when the hub started."
+                    ),
+                })
+            return {"version": app_version(updater), "data": data}
+
+        def _require_data_settings(self) -> Any:
+            if data_settings is None:
+                raise ValueError("The data folder can only be changed in the installed app")
+            return data_settings
+
+        def _settings_restart(self) -> dict:
+            service = self._require_data_settings()
+            if portfolio_job.status()["state"] == "running":
+                raise RuntimeError("A portfolio refresh is running - restart when it finishes")
+            # Hold the workbook lock so no Budget or Journal write is cut off.
+            with _WORKBOOK_WRITE_LOCK:
+                return service.request_restart(self.server.shutdown)
 
         def _month_close_portfolio(self) -> dict | None:
             cached = read_cache(payload_path)
@@ -354,7 +425,15 @@ def make_handler(
             return result
 
         # ------------------------------------------------------------ GET --
+        def _refuse_foreign(self, *, write: bool) -> bool:
+            if is_local_request(self.headers, write=write):
+                return False
+            self._send_json({"error": "forbidden"}, HTTPStatus.FORBIDDEN)
+            return True
+
         def do_GET(self) -> None:  # noqa: N802
+            if self._refuse_foreign(write=False):
+                return
             parts = urlsplit(self.path)
             path, query = parts.path, parse_qs(parts.query)
             if path == "/":
@@ -363,6 +442,8 @@ def make_handler(
                 self._send_asset(path[len("/assets/"):])
             elif path == "/api/update":
                 self._handle(self._update_status)
+            elif path == "/api/settings":
+                self._handle(self._settings)
             elif path == "/api/budget/payload":
                 self._handle(budget_cache.get)
             elif path == "/api/budget-plan/payload":
@@ -417,6 +498,8 @@ def make_handler(
 
         # ----------------------------------------------------------- POST --
         def do_POST(self) -> None:  # noqa: N802
+            if self._refuse_foreign(write=True):
+                return
             path = urlsplit(self.path).path
             try:
                 body = self._read_json()
@@ -429,6 +512,16 @@ def make_handler(
                 self._handle(self._update_check)
             elif path == "/api/update/restart":
                 self._handle(self._update_restart)
+            elif path == "/api/settings/data-folder/check":
+                self._handle(lambda: self._require_data_settings().check(body.get("folder")))
+            elif path == "/api/settings/data-folder/browse":
+                self._handle(lambda: self._require_data_settings().browse())
+            elif path == "/api/settings/data-folder":
+                self._handle(lambda: self._require_data_settings().save(
+                    body.get("folder"), use_examples=body.get("use_examples") is True,
+                ))
+            elif path == "/api/settings/restart":
+                self._handle(self._settings_restart)
             elif path == "/api/portfolio/refresh":
                 self._handle(self._portfolio_refresh)
             elif path == "/api/portfolio/price-overrides":
@@ -512,6 +605,8 @@ def make_handler(
 
         # --------------------------------------------------------- DELETE --
         def do_DELETE(self) -> None:  # noqa: N802
+            if self._refuse_foreign(write=True):
+                return
             path = urlsplit(self.path).path
             if path.startswith("/api/rules/"):
                 rule_id = int(path.rsplit("/", 1)[-1])
@@ -540,6 +635,7 @@ def run(
     open_browser: bool = True,
     scenarios_path: str | Path | None = None,
     updater: Any = None,
+    data_settings: Any = None,
 ) -> None:
     journal_app = JournalApp.create(workbook_path, db_path)
     budget_cache = BudgetPayloadCache(workbook_path)
@@ -548,6 +644,7 @@ def run(
     handler = make_handler(
         journal_app, budget_cache, portfolio_job, portfolio_payload, idle_monitor, workbook_path,
         scenarios_path=scenarios_path, updater=updater,
+        data_settings=data_settings, db_path=db_path,
     )
     server = ThreadingHTTPServer((host, port), handler)
     url = f"http://{host}:{port}/"

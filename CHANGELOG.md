@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.17 — 2026-12-23
+
+Version 0.1.16 → 0.1.17.
+
+- New Settings panel (gear button, top right): see the version you're running and which folder your data loads from
+- In the installed app, choose another data folder (type it or browse), then save and restart
+- Security: NOFACE now refuses requests from other websites open in your browser
+
 ## 0.1.16 — 2026-12-22
 
 Version 0.1.15 → 0.1.16.

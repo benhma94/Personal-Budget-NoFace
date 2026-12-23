@@ -159,14 +159,22 @@ class UpdateService:
         threading.Thread(target=_later, daemon=True).start()
         return self.status()
 
-    def apply_on_exit(self) -> None:
-        """Hand a downloaded update to Velopack, which installs it once NOFACE exits."""
+    def apply_on_exit(self, *, restart: bool = False) -> bool:
+        """Hand a downloaded update to Velopack, which installs it once NOFACE exits.
+
+        `restart` reopens NOFACE after installing even when no update restart was
+        asked for (the Settings panel's "Save and restart"). Returns True when an
+        update was handed over, so the caller must not reopen NOFACE itself.
+        """
         self.stop()
         with self._lock:
-            manager, update, restart = self._manager, self._update, self._restart_requested
+            manager, update = self._manager, self._update
+            restart = restart or self._restart_requested
         if update is None:
-            return
+            return False
         try:
             manager.wait_exit_then_apply_updates(update, silent=True, restart=restart)
         except Exception as error:  # noqa: BLE001
             self._log(f"Update install skipped: {error}")
+            return False
+        return True

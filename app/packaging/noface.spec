@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 root = Path.cwd()
 source = root / "src"
@@ -14,6 +14,12 @@ datas = [
     (str(root / "examples" / "Portfolio Template.xlsx"), "examples"),
     *collect_data_files("lseg.data"),
 ]
+# The Settings panel reads the app version from the package metadata, and falls
+# back to the version Velopack reports when the metadata isn't bundled.
+try:
+    datas += copy_metadata("portfolio-tracker")
+except Exception as error:  # noqa: BLE001 - never fail the build over the version line
+    print(f"Package metadata not bundled: {error}")
 # launch.pyw imports these lazily, so PyInstaller cannot see them on its own.
 hiddenimports = [
     "velopack",
