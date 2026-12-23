@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.18 — 2026-12-23
+
+Version 0.1.17 → 0.1.18.
+
+- Plainer app text: cut repeated help, developer wording and mixed error phrasing (#12)
+
+Drafted from commit messages by the publish workflow.
+
 ## 0.1.17 — 2026-12-23
 
 Version 0.1.16 → 0.1.17.

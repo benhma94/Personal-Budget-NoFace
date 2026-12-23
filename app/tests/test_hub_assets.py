@@ -327,7 +327,7 @@ def test_retirement_js_wires_defaults_forecast_and_local_persistence():
     assert 'id="rt-income-streams"' in shell
     assert 'id="rt-spending-phases"' in shell
     assert 'id="rt-one-time-events"' in shell
-    assert "CPP/OAS uses published average/maximum benefit amounts" in shell
+    assert "CPP and OAS use published average and maximum amounts" in shell
     for element_id in (
         "rt-tax-exempt-card", "rt-tax-exempt-total", "rt-tax-exempt-share",
     ):
