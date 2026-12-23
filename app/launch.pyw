@@ -17,7 +17,8 @@ packaging\\noface.spec). When frozen, logs live in Documents\\NOFACE (or
 NOFACE_HOME) and the workbooks in its data\\ subfolder, unless the user picked
 another data folder (saved in SETTINGS_PATH). The folder picker opens when the
 workbook is missing, on `NOFACE.exe --choose-folder`, or when Shift is held
-during launch. The default folder is seeded from the bundled examples, and
+during launch, and the hub's Settings panel can save another folder and
+restart. The default folder is seeded from the bundled examples, and
 Velopack updates the app from GitHub Releases.
 """
 from __future__ import annotations
@@ -386,12 +387,13 @@ def _serve(argv: list[str], data: Path) -> int:
             os.environ.setdefault(name, value)
         LOG_PATH.parent.mkdir(exist_ok=True)
         sys.stdout = sys.stderr = open(LOG_PATH, "w", encoding="utf-8", buffering=1)
-        updater = None
+        updater = data_settings = None
         if FROZEN:
             from finance_hub.updates import UpdateService
 
             updater = UpdateService()
             updater.start()
+            data_settings = data_folder_service(data)
         from finance_hub.cli import main as hub_main
 
         code = hub_main([
@@ -400,15 +402,48 @@ def _serve(argv: list[str], data: Path) -> int:
             "--portfolio-payload", str(data / "portfolio_payload.json"),
             "--db", str(data / "journal_entry.sqlite"),
             *argv,
-        ], updater=updater)
-        if updater is not None:
-            updater.apply_on_exit()
+        ], updater=updater, data_settings=data_settings)
+        reopen = bool(data_settings and data_settings.restart_requested)
+        if updater is not None and updater.apply_on_exit(restart=reopen):
+            reopen = False  # Velopack reopens NOFACE after installing the update
     finally:
         stop.set()
         release_lock(lock)
     if code:
         show_error(f"Finance Hub exited with an error. See {LOG_PATH} for details.")
+    elif reopen:
+        relaunch()
     return code
+
+
+def save_data_dir(folder: Path) -> None:
+    """Remember `folder` as the data folder for the next start."""
+    settings = load_settings()
+    settings["data_dir"] = str(folder)
+    save_settings(settings)
+
+
+def data_folder_service(data: Path):
+    """The Settings panel's data-folder controls, or None when NOFACE_HOME pins the folder."""
+    if os.environ.get("NOFACE_HOME"):
+        return None
+    from finance_hub.settings import DataFolderService
+
+    return DataFolderService(
+        data,
+        save=save_data_dir,
+        seed=lambda folder: seed_examples(folder, BUNDLE / "examples"),
+        choose=choose_folder,
+        workbook_name=WORKBOOK,
+    )
+
+
+def relaunch() -> None:
+    """Start a fresh NOFACE.exe, which opens on the newly saved data folder."""
+    import subprocess
+
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([sys.executable], creationflags=flags, close_fds=True)
 
 
 def main(argv: list[str] | None = None) -> int:

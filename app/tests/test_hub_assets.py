@@ -25,7 +25,7 @@ def _read(name: str) -> str:
 
 def test_every_declared_asset_file_exists():
     for name in (
-        "chart-theme.js", "shell.html", "theme.css", "tokens.css", "base.css", "hub.js", "combobox.js",
+        "chart-theme.js", "shell.html", "theme.css", "tokens.css", "base.css", "hub.js", "settings.js", "combobox.js",
         "budget.css", "budget.js",
         "budget-plan.css", "budget-plan.js",
         "portfolio.css", "portfolio.js",
@@ -520,3 +520,15 @@ def test_theme_reads_the_role_tokens_directly():
         for name in ("theme.css", "budget.css", "budget-plan.css", "portfolio.css",
                      "retirement.css", "journal.css", "shell.html"):
             assert f"var({alias})" not in _read(name), (alias, name)
+
+
+def test_settings_drawer_is_wired_into_the_shell():
+    shell = _read("shell.html")
+    assert 'id="hub-settings-open"' in shell and 'aria-label="Settings"' in shell
+    assert 'id="hub-settings"' in shell and 'role="dialog"' in shell
+    assert '<script src="/assets/settings.js"></script>' in shell
+    js = _read("settings.js")
+    for route in ("/api/settings", "/api/settings/data-folder", "/api/settings/data-folder/check",
+                  "/api/settings/restart"):
+        assert route in js
+    assert "noface:update" in js and "noface:update" in _read("hub.js")

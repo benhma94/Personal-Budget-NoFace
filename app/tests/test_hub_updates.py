@@ -89,6 +89,20 @@ def test_close_without_restart_installs_silently_without_reopening():
     assert manager.applied == [("0.1.16", True, False)]
 
 
+def test_settings_restart_reopens_after_installing_a_downloaded_update():
+    manager = FakeManager(newer="0.1.16")
+    service = _service(manager)
+    service.check_now(wait=True)
+    assert service.apply_on_exit(restart=True) is True
+    assert manager.applied == [("0.1.16", True, True)]
+
+
+def test_settings_restart_without_a_download_is_left_to_the_launcher():
+    service = _service(FakeManager())
+    service.check_now(wait=True)
+    assert service.apply_on_exit(restart=True) is False
+
+
 def test_nothing_downloaded_means_nothing_applied():
     manager = FakeManager()
     service = _service(manager)

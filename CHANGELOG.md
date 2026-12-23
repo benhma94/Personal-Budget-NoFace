@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.17 — 2026-12-23
+
+Version 0.1.16 → 0.1.17.
+
+- Refuse hub requests from other websites
+- Add a Settings panel: data folder and app version
+
+Drafted from commit messages by the publish workflow.
+
 ## 0.1.16 — 2026-12-22
 
 Version 0.1.15 → 0.1.16.

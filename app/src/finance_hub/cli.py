@@ -31,8 +31,9 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None, *, updater: Any = None) -> int:
-    """Run the hub. `updater` is the installed app's UpdateService (None in dev)."""
+def main(argv: list[str] | None = None, *, updater: Any = None, data_settings: Any = None) -> int:
+    """Run the hub. `updater` is the installed app's UpdateService and
+    `data_settings` its DataFolderService (both None in dev)."""
     args = _parser().parse_args(argv)
     if not args.workbook.is_file():
         print(f"Workbook not found: {args.workbook.resolve()}")
@@ -47,5 +48,6 @@ def main(argv: list[str] | None = None, *, updater: Any = None) -> int:
         open_browser=not args.no_browser,
         scenarios_path=args.scenarios,
         updater=updater,
+        data_settings=data_settings,
     )
     return 0

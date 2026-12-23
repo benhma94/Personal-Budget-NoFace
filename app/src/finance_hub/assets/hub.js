@@ -109,6 +109,8 @@
   }
 
   function renderUpdate(status) {
+    // The Settings panel (settings.js) mirrors the same status.
+    document.dispatchEvent(new CustomEvent('noface:update', {detail: {status, text: status ? stateText(status) : ''}}));
     if (!status || !status.enabled) return;
     const busy = status.state === 'checking' || status.state === 'downloading';
     foot.hidden = false;
@@ -136,14 +138,17 @@
     return fetch('/api/update').then(r => r.json()).then(renderUpdate).catch(() => {});
   }
 
-  checkButton.addEventListener('click', () => {
+  function checkForUpdates() {
     sessionStorage.removeItem(LATER_KEY);
     checkButton.disabled = true;
     checkButton.setAttribute('aria-busy', 'true');
-    fetch('/api/update/check', {method: 'POST'})
+    return fetch('/api/update/check', {method: 'POST'})
       .then(r => r.json()).then(renderUpdate)
       .catch(() => renderUpdate({enabled: true, state: 'error'}));
-  });
+  }
+
+  checkButton.addEventListener('click', checkForUpdates);
+  window.HubUpdates = {check: checkForUpdates, load: loadUpdate};
 
   laterButton.addEventListener('click', () => {
     const version = (updateTitle.textContent.match(/NOFACE (\S+) is ready/) || [])[1];
