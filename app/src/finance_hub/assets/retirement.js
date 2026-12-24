@@ -7,7 +7,8 @@ window.HubRetirement = (() => {
   const MONEY_INPUT = new Intl.NumberFormat('en-CA', {minimumFractionDigits:2, maximumFractionDigits:2});
   const $ = id => document.getElementById(id);
   const money = value => CAD.format(Number(value) || 0);
-  const percent = value => value == null ? '—' : (Number(value) * 100).toFixed(1) + '%';
+  // A tiny negative rounds to "-0.0"; show it as plain zero.
+  const percent = value => value == null ? '—' : (Number(value) * 100).toFixed(1).replace(/^-0\.0$/, '0.0') + '%';
   const FIELDS = {
     starting_portfolio: 'rt-portfolio',
     annual_spending: 'rt-spending',
@@ -30,6 +31,7 @@ window.HubRetirement = (() => {
   let live = null;
   let wired = false;
   let chart = null;
+  let sourcesChart = null;
   let debounceTimer = null;
   let requestSequence = 0;
   let scheduleValues = {income:[], spending:[], event:[]};
@@ -869,12 +871,68 @@ window.HubRetirement = (() => {
     return td;
   }
 
+  // Colour slots stay fixed per source even when an unused source is left out.
+  const MONEY_SOURCES = [
+    {label:'Non-registered', value:row => row.withdrawals.non_registered},
+    {label:'RRSP / RRIF', value:row => row.withdrawals.registered},
+    {label:'TFSA', value:row => row.withdrawals.tfsa},
+    {label:'CPP + OAS', value:row => row.cpp + row.oas},
+    {label:'Other income', value:row => row.other_taxable_income + row.after_tax_income},
+  ];
+  const isPartYear = row => row.fraction < .999;
+  const ageLabel = row => row.age + (isPartYear(row) ? '*' : '');
+
+  function renderSourcesChart(tax, orderLabel) {
+    if (sourcesChart) sourcesChart.destroy();
+    sourcesChart = null;
+    const years = tax ? tax.years : [];
+    $('rt-sources').hidden = !years.length;
+    if (!years.length) return;
+    // One 16px row per year, plus room for the legend and the dollar axis.
+    $('rt-sources-wrap').style.height = `${years.length * 16 + 80}px`;
+    const datasets = MONEY_SOURCES
+      .map((source, slot) => ({
+        label:source.label, data:years.map(source.value),
+        backgroundColor:NFChart.categorical(slot), borderRadius:0, barPercentage:.8, categoryPercentage:1,
+      }))
+      .filter(dataset => dataset.data.some(value => value >= .5));
+    sourcesChart = new Chart($('rt-sources-chart'), {
+      type:'bar',
+      data:{labels:years.map(ageLabel), datasets},
+      options:{
+        indexAxis:'y', responsive:true, maintainAspectRatio:false, animation:false,
+        interaction:{mode:'index', axis:'y', intersect:false},
+        plugins:{
+          legend:{position:'top', align:'start'},
+          tooltip:{
+            filter:item => item.raw >= .5,
+            callbacks:{
+              title:items => items.length
+                ? `Age ${years[items[0].dataIndex].age} · from ${formatDate(years[items[0].dataIndex].date)}` : '',
+              label:context => `${context.dataset.label}: ${money(context.raw)}`,
+            },
+          },
+        },
+        scales:{
+          x:{stacked:true, beginAtZero:true, grid:{color:NFChart.color('grid')}, ticks:{maxTicksLimit:6, callback:value => money(value)}},
+          y:{stacked:true, grid:{display:false}, ticks:{autoSkip:false}},
+        },
+      },
+    });
+    $('rt-sources-chart').setAttribute(
+      'aria-label', `Money used each year by source, for the order ${orderLabel}. The Tax by year table lists the same figures.`,
+    );
+  }
+
   function renderTaxResults(data) {
     const tax = data.tax;
     $('rt-order-panel').hidden = !tax;
     $('rt-first-tax-card').hidden = !tax;
     $('rt-gross-draw').previousElementSibling.textContent = tax ? 'First-year withdrawals' : 'Gross portfolio draw';
-    if (!tax) return;
+    if (!tax) {
+      renderSourcesChart(null, '');
+      return;
+    }
     $('rt-first-tax').textContent = money(data.summary.first_year_tax);
     const chosen = tax.strategies.find(row => row.selected);
     $('rt-order-note').textContent = tax.withdrawal_order === 'auto'
@@ -885,13 +943,7 @@ window.HubRetirement = (() => {
       if (row.selected) tr.classList.add('is-selected');
       const name = document.createElement('th');
       name.scope = 'row';
-      const longLabel = document.createElement('span');
-      longLabel.className = 'rt-order-long';
-      longLabel.textContent = row.label;
-      const shortLabel = document.createElement('span');
-      shortLabel.className = 'rt-order-short';
-      shortLabel.textContent = row.short_label;
-      name.append(longLabel, shortLabel);
+      name.textContent = row.short_label;
       if (row.selected) {
         const badge = document.createElement('span');
         badge.className = 'nf-badge rt-order-badge';
@@ -907,24 +959,34 @@ window.HubRetirement = (() => {
       return tr;
     }));
     $('rt-years-note').textContent = `· base return, ${(chosen?.short_label || "")}`;
+    renderSourcesChart(tax, chosen?.short_label || '');
+    const partYears = tax.years.filter(isPartYear);
+    $('rt-years-partial').hidden = !partYears.length;
+    $('rt-years-partial').textContent = partYears.length
+      ? `* Part year: ${partYears.map(row => `${row.age} from ${formatDate(row.date)}`).join('; ')}.` : '';
     $('rt-years-rows').replaceChildren(...tax.years.map(row => {
       const tr = document.createElement('tr');
       const age = document.createElement('th');
       age.scope = 'row';
-      age.textContent = row.fraction < .999 ? `${row.age} · from ${formatDate(row.date)}` : String(row.age);
+      age.textContent = ageLabel(row);
       const balance = row.balances.registered + row.balances.non_registered + row.balances.tfsa;
-      tr.append(
-        age,
-        cell(money(row.spending)),
-        cell(money(row.cpp + row.oas)),
-        cell(money(row.withdrawals.registered)),
-        cell(money(row.withdrawals.non_registered)),
-        cell(money(row.withdrawals.tfsa)),
-        cell(money(row.tax)),
-        cell(percent(row.average_tax_rate)),
-        cell(percent(row.marginal_rate)),
-        cell(row.shortfall ? 'Runs out' : money(balance)),
-      );
+      const taxCell = cell(money(row.tax));
+      const rates = document.createElement('span');
+      rates.className = 'rt-years-rates';
+      rates.textContent = `${percent(row.average_tax_rate)} / ${percent(row.marginal_rate)}`;
+      taxCell.append(rates);
+      const figures = [
+        ['Spending', cell(money(row.spending))],
+        ['CPP + OAS', cell(money(row.cpp + row.oas))],
+        ['RRSP / RRIF', cell(money(row.withdrawals.registered))],
+        ['Non-reg', cell(money(row.withdrawals.non_registered))],
+        ['TFSA', cell(money(row.withdrawals.tfsa))],
+        ['Tax, avg / marginal', taxCell],
+        ['Balance', cell(row.shortfall ? 'Runs out' : money(balance))],
+      ];
+      // The narrow layout hides the header row and labels each figure instead.
+      figures.forEach(([label, td]) => { td.dataset.label = label; });
+      tr.append(age, ...figures.map(([, td]) => td));
       return tr;
     }));
   }
