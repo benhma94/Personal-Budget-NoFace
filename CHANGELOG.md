@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.19 — 2026-12-24
+
+Version 0.1.18 → 0.1.19.
+
+- Retirement: a new chart shows where each year's money comes from, by source
+- Retirement: the Tax by year table is more compact and easier to read on narrow screens
+- Retirement: tiny negative percentages now show as 0.0% instead of -0.0%
+
 ## 0.1.18 — 2026-12-23
 
 Version 0.1.17 → 0.1.18.

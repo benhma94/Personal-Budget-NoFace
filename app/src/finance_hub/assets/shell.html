@@ -562,14 +562,20 @@
               <tbody id="rt-order-rows"></tbody>
             </table>
           </div>
+          <div class="rt-sources" id="rt-sources">
+            <h3 class="rt-sources-title">Where each year's money comes from</h3>
+            <p class="nf-note rt-panel-note">By age, on the base return. Bars include money for tax and any required RRIF withdrawal that is reinvested, so they can be longer than spending.</p>
+            <div class="rt-sources-chart" id="rt-sources-wrap"><canvas id="rt-sources-chart" role="img" aria-label="Money used each year by source"></canvas></div>
+          </div>
           <details class="nf-disclosure rt-years">
             <summary>Tax by year <span class="nf-note" id="rt-years-note"></span></summary>
             <div class="nf-disclosure-body nf-table-wrap">
               <table class="nf-table rt-years-table">
-                <thead><tr><th scope="col">Age</th><th scope="col" class="num">Spending</th><th scope="col" class="num">CPP + OAS</th><th scope="col" class="num">RRSP / RRIF</th><th scope="col" class="num">Non-reg</th><th scope="col" class="num">TFSA</th><th scope="col" class="num">Tax</th><th scope="col" class="num">Avg rate</th><th scope="col" class="num">Marginal</th><th scope="col" class="num">Balance</th></tr></thead>
+                <thead><tr><th scope="col">Age</th><th scope="col" class="num">Spending</th><th scope="col" class="num">CPP + OAS</th><th scope="col" class="num">RRSP / RRIF</th><th scope="col" class="num">Non-reg</th><th scope="col" class="num">TFSA</th><th scope="col" class="num">Tax<span class="rt-years-rates">avg / marginal</span></th><th scope="col" class="num">Balance</th></tr></thead>
                 <tbody id="rt-years-rows"></tbody>
               </table>
             </div>
+            <p class="nf-note rt-years-partial" id="rt-years-partial" hidden></p>
           </details>
         </section>
 

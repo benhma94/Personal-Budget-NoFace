@@ -97,7 +97,7 @@ def test_css_files_scope_every_selector_under_their_view_namespace():
         css = _read(f"{view}.css")
         for line in css.splitlines():
             line = line.strip()
-            if not line or line.startswith("/*") or line.startswith("@media") or line == "}":
+            if not line or line.startswith("/*") or line.startswith(("@media", "@container")) or line == "}":
                 continue
             if "{" not in line:
                 continue
@@ -375,6 +375,23 @@ def test_retirement_shows_cpp_oas_calculation_and_retirement_chart_marker():
     assert "$('rt-oas-start').min" not in js
     assert "dated income streams update automatically" in js
     assert ".view-retirement .benefit-calculator" in css
+
+
+def test_retirement_withdrawal_order_shows_sources_and_a_compact_year_table():
+    shell = _read("shell.html")
+    js = _read("retirement.js")
+    css = _read("retirement.css")
+    assert re.search(r'<canvas id="rt-sources-chart" role="img" aria-label="[^"]+"', shell)
+    assert 'id="rt-years-partial"' in shell
+    table = re.search(r'<table class="nf-table rt-years-table">.*?</thead>', shell, re.DOTALL)
+    assert table is not None
+    assert table.group(0).count("<th ") == 8
+    # A start date in the Age cell stretched the column; part years are footnoted.
+    assert "age.textContent = ageLabel(row);" in js
+    assert "sourcesChart.destroy()" in js
+    assert "replace(/^-0\\.0$/, '0.0')" in js
+    assert "container-type: inline-size" in css
+    assert "rt-order-long" not in js + css
 
 
 def test_retirement_takes_every_colour_and_font_from_the_tokens():
