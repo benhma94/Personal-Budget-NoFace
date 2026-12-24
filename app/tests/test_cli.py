@@ -20,6 +20,7 @@ from portfolio_tracker.cli import (
     _first_transaction_date,
     _parse_args,
     _stale_price_tickers,
+    _unusual_return_lines,
     _write_payload_cache,
 )
 
@@ -56,6 +57,22 @@ def test_inception_keeps_later_configured_date():
     assert _effective_inception_date(
         date(2022, 1, 1), date(2021, 6, 15)
     ) == date(2022, 1, 1)
+
+
+def test_unusual_returns_are_listed_with_their_events():
+    dates = pd.date_range("2024-01-01", periods=4, freq="D")
+    twr = pd.Series([float("nan"), 0.20, 0.01, -0.09], index=dates)
+    bench = pd.Series([float("nan"), 0.01, 0.0, 0.0], index=dates)
+    flows = pd.Series([0.0, 12345.0, 0.0, 0.0], index=dates)
+    txns = pd.DataFrame({"date": [dates[3]], "is_split": [True]})
+
+    lines = _unusual_return_lines(twr, bench, flows, txns)
+
+    assert lines[1:] == [
+        "  2024-01-02: portfolio +20.0%, benchmark +1.0% [deposit]",
+        "  2024-01-04: portfolio -9.0%, benchmark +0.0% [split]",
+    ]
+    assert _unusual_return_lines(bench, bench, flows, txns) == []
 
 
 def test_performance_table_annualizes_long_horizons_and_keeps_ytd_cumulative():

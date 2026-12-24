@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.20 — 2026-12-24
+
+Version 0.1.19 → 0.1.20.
+
+- Portfolio: deposits, withdrawals, share splits and manual prices no longer create false jumps that inflated volatility
+- Portfolio: dividends are no longer counted twice for holdings priced by Yahoo
+- Portfolio: volatility now counts market days only and ignores implausible one-day moves
+- Portfolio: the refresh log lists days that moved far from the benchmark, so you can check them for data errors
+- Portfolio: returns and risk figures may differ from earlier versions; press Refresh to recalculate
+- Retirement: Monte Carlo now treats the return you enter as a compound yearly return, so its median matches the Base case
+- Retirement: the Monte Carlo zoom label shows whole years
+
 ## 0.1.19 — 2026-12-24
 
 Version 0.1.18 → 0.1.19.

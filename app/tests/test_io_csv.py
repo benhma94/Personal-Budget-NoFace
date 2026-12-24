@@ -187,6 +187,7 @@ def test_stock_split_subdivision_adds_units_no_cash():
     row = df.iloc[0]
     assert row["type"] == "BUY"
     assert row["units"] == 8.0
+    assert row["is_split"]
     assert row["price_native"] == 0.0
     assert row["cash_native"] == 0.0
 
@@ -197,6 +198,7 @@ def test_stock_dividend_adds_units_no_cash():
     row = df.iloc[0]
     assert row["type"] == "BUY"
     assert row["units"] == 0.5
+    assert not row["is_split"]
     assert row["cash_native"] == 0.0
 
 

@@ -7,6 +7,7 @@ import pytest
 
 from portfolio_tracker.portfolio import (
     reconstruct_daily_units,
+    split_adjusted_units,
     daily_external_cash_flows_cad,
     daily_cash_balance_cad,
     interpolated_prices_from_transactions,
@@ -149,6 +150,41 @@ def test_cash_balance_accumulates_all_flows():
     assert cash.loc[pd.Timestamp("2024-01-04")] == 520
     assert cash.loc[pd.Timestamp("2024-01-05")] == 640
     assert cash.loc[pd.Timestamp("2024-01-06")] == 640
+
+
+# ----- split_adjusted_units -----
+
+def _split_row(date_, units, account="TestAcct"):
+    return {**_txn(date_, "BUY", ticker="AAA", units=units), "is_split": True, "account": account}
+
+
+def _buy_row(date_, units, account="TestAcct"):
+    return {**_txn(date_, "BUY", ticker="AAA", units=units, price_native=5), "is_split": False, "account": account}
+
+
+@pytest.mark.parametrize("added, after", [(10, 20), (-5, 5)])  # 2:1 split, 1:2 consolidation
+def test_split_restates_earlier_units(added, after):
+    txns = _to_txn_df([_buy_row("2024-01-02", 10), _split_row("2024-01-04", added)])
+    units = split_adjusted_units(txns, date(2024, 1, 1), date(2024, 1, 5))["AAA"]
+    assert list(units) == [0, after, after, after, after]
+
+
+def test_split_handles_accounts_on_different_days_and_later_trades():
+    txns = _to_txn_df([
+        _buy_row("2024-01-01", 10, "A"), _buy_row("2024-01-01", 30, "B"),
+        _split_row("2024-01-03", 10, "A"), _split_row("2024-01-04", 30, "B"),
+        _buy_row("2024-01-04", 5, "B"),
+    ])
+    args = (txns, date(2024, 1, 1), date(2024, 1, 5))
+    units = split_adjusted_units(*args)["AAA"]
+    assert list(units) == [80, 80, 80, 85, 85]
+    assert units.iloc[-1] == reconstruct_daily_units(*args)["AAA"].iloc[-1]
+
+
+def test_split_leaves_raw_priced_tickers_unadjusted():
+    txns = _to_txn_df([_buy_row("2024-01-02", 10), _split_row("2024-01-04", 10)])
+    units = split_adjusted_units(txns, date(2024, 1, 1), date(2024, 1, 5), raw_tickers={"AAA"})
+    assert list(units["AAA"]) == [0, 10, 10, 20, 20]
 
 
 # ----- interpolated_prices_from_transactions -----

@@ -43,7 +43,8 @@ window.HubRetirement = (() => {
     non_registered:'rt-acct-nonreg',
     non_registered_cost_base:'rt-acct-cost',
   };
-  let chartHorizonYears = null;
+  // Whole years chosen on the zoom slider; null means show the full plan.
+  let chartZoomYears = null;
 
   function formatDate(value, includeTime=false) {
     if (!value) return 'Unavailable';
@@ -735,10 +736,10 @@ window.HubRetirement = (() => {
     },
   };
 
-  function renderZoomLabel(fullHorizonYears) {
-    $('rt-chart-zoom-label').textContent = chartHorizonYears >= fullHorizonYears
+  function renderZoomLabel(horizonYears, fullHorizonYears) {
+    $('rt-chart-zoom-label').textContent = horizonYears >= fullHorizonYears
       ? `Full · ${Math.round(fullHorizonYears)}y`
-      : `First ${chartHorizonYears}y`;
+      : `First ${Math.round(horizonYears)}y`;
   }
 
   function nearestBalanceRow(rows, startDate, targetYears) {
@@ -766,9 +767,9 @@ window.HubRetirement = (() => {
     const fullHorizonYears = rows.length ? elapsedYears(data.start_date, rows[rows.length - 1].date) : 0;
     const zoomSlider = $('rt-chart-zoom');
     zoomSlider.max = Math.max(2, Math.ceil(fullHorizonYears));
-    if (chartHorizonYears == null || chartHorizonYears > fullHorizonYears) chartHorizonYears = fullHorizonYears;
-    zoomSlider.value = chartHorizonYears;
-    renderZoomLabel(fullHorizonYears);
+    const chartHorizonYears = chartZoomYears == null ? fullHorizonYears : Math.min(chartZoomYears, fullHorizonYears);
+    zoomSlider.value = chartZoomYears == null ? zoomSlider.max : chartHorizonYears;
+    renderZoomLabel(chartHorizonYears, fullHorizonYears);
     updateEndingBalance(data, chartHorizonYears);
     const retirementOffset = elapsedYears(data.start_date, data.retirement_start_date);
     const retirementAge = ageAtDate($('rt-birth-date').value, data.retirement_start_date);
@@ -1078,7 +1079,8 @@ window.HubRetirement = (() => {
     });
     $('rt-open-portfolio').addEventListener('click', () => { location.hash = 'portfolio'; });
     $('rt-chart-zoom').addEventListener('input', event => {
-      chartHorizonYears = Number(event.target.value);
+      const slider = event.target;
+      chartZoomYears = Number(slider.value) >= Number(slider.max) ? null : Number(slider.value);
       if (lastForecastData) renderChart(lastForecastData);
     });
   }

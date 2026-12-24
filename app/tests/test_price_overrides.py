@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
 
@@ -13,6 +14,7 @@ from finance_hub.portfolio_api import (
     save_price_overrides,
 )
 from finance_hub.server import make_handler
+from portfolio_tracker.cli import _apply_price_overrides
 from portfolio_tracker.io_excel import read_price_overrides, write_price_overrides
 
 from .http_server_fixture import request_json, serve
@@ -31,6 +33,36 @@ def workbook(tmp_path):
     po.append(["WSGB", "CAD", 22.0, None])
     wb.save(path)
     return path
+
+
+def _override_series(updated, trades):
+    index = pd.date_range("2024-01-01", "2024-01-11", freq="D")
+    txns = pd.DataFrame(
+        [{"date": pd.Timestamp(d), "ticker": "WSRI", "type": "BUY", "price_native": p, "currency": "CAD"}
+         for d, p in trades],
+        columns=["date", "ticker", "type", "price_native", "currency"],
+    )
+    info = {"currency": "CAD", "price": 100.0, "updated": updated}
+    return _apply_price_overrides(
+        pd.DataFrame(index=index), index, {"WSRI": info}, txns, {"CAD": lambda _ts: 1.0}
+    )["WSRI"]
+
+
+def test_manual_price_history_starts_at_the_purchase_price():
+    series = _override_series("", [("2024-01-01", 60.0)])
+    assert series.iloc[0] == 60.0
+    assert series.iloc[5] == pytest.approx(80.0)
+    assert series.iloc[-1] == 100.0
+
+
+def test_manual_price_is_flat_from_its_updated_date():
+    series = _override_series("2024-01-06", [("2024-01-01", 60.0), ("2024-01-08", 90.0)])
+    assert (series.loc["2024-01-06":] == 100.0).all()
+    assert series.iloc[0] == 60.0
+
+
+def test_manual_price_without_trades_is_constant():
+    assert (_override_series("2024-01-06", []) == 100.0).all()
 
 
 def test_write_keeps_updated_date_for_unchanged_prices(workbook):

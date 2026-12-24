@@ -178,3 +178,15 @@ def test_defaults_bucket_portfolio_accounts_for_tax():
     assert tax["accounts"]["non_registered"] == 150_000
     # 90k ACB on positions plus 10k of cash at cost.
     assert tax["accounts"]["non_registered_cost_base"] == 100_000
+
+
+def test_tax_monte_carlo_median_compounds_at_the_entered_return():
+    # No spending and no income: the accounts just grow, so the median path
+    # should land on the Base scenario, which compounds at the entered return.
+    inputs = _inputs(annual_spending=0.0, income_streams=[], annual_volatility=0.15, plan_through_age=70)
+
+    result = forecast_retirement(inputs, start_date=START, simulations=4_000)
+
+    base = next(row for row in result["scenarios"] if row["key"] == "base")
+    median = result["probabilistic"]["ending_balance_percentiles"]["p50"]
+    assert median == pytest.approx(base["ending_balance"], rel=0.05)

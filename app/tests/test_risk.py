@@ -119,3 +119,36 @@ def test_treynor_with_unit_beta():
     r = compute_risk(p, p, risk_free_rate=0.03, portfolio_value_cad=100_000)
     expected = (p.mean() * 252) - 0.03
     assert r.treynor == pytest.approx(expected)
+
+
+def _calendar(returns: pd.Series) -> pd.Series:
+    """Market-day returns laid on calendar days, as the tracker builds them."""
+    return returns.reindex(pd.date_range(returns.index[0], returns.index[-1], freq="D"), fill_value=0.0)
+
+
+def test_closed_market_days_do_not_dilute_volatility():
+    rng = np.random.default_rng(7)
+    days = pd.bdate_range("2021-01-01", periods=1_000)
+    p = pd.Series(rng.normal(0.0003, 0.15 / math.sqrt(252), len(days)), index=days)
+    b = pd.Series(rng.normal(0.0003, 0.12 / math.sqrt(252), len(days)), index=days)
+
+    on_market_days = compute_risk(p, b, risk_free_rate=0.03, portfolio_value_cad=100_000)
+    on_calendar_days = compute_risk(_calendar(p), _calendar(b), risk_free_rate=0.03, portfolio_value_cad=100_000)
+
+    assert on_calendar_days.stdev == pytest.approx(on_market_days.stdev)
+    assert on_calendar_days.stdev == pytest.approx(0.15, rel=0.1)
+
+
+def test_implausible_daily_moves_are_left_out_of_volatility():
+    rng = np.random.default_rng(8)
+    days = pd.bdate_range("2021-01-01", periods=1_000)
+    p = pd.Series(rng.normal(0.0003, 0.15 / math.sqrt(252), len(days)), index=days)
+    b = pd.Series(rng.normal(0.0003, 0.12 / math.sqrt(252), len(days)), index=days)
+    clean = compute_risk(p, b, risk_free_rate=0.03, portfolio_value_cad=100_000)
+
+    glitched = p.copy()
+    glitched.iloc[3] = 4.0   # e.g. a deposit the return maths did not see
+    glitched.iloc[4] = -0.7
+    r = compute_risk(glitched, b, risk_free_rate=0.03, portfolio_value_cad=100_000)
+
+    assert r.stdev == pytest.approx(clean.stdev, rel=0.01)

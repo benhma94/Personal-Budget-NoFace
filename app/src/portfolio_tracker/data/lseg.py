@@ -451,9 +451,15 @@ class ProviderChain(DataSource):
 
         Raises KeyError naming the tickers neither provider could price.
         """
+        return self._route_prices("get_prices", tickers, start, end)
+
+    def get_total_return_prices(self, tickers: list[str], start: date, end: date) -> pd.DataFrame:
+        return self._route_prices("get_total_return_prices", tickers, start, end)
+
+    def _route_prices(self, method: str, tickers: list[str], start: date, end: date) -> pd.DataFrame:
         out = {}
         try:
-            primary = self.primary.get_prices(list(tickers), start, end)
+            primary = getattr(self.primary, method)(list(tickers), start, end)
         except Exception as exc:
             self.warnings.append(f"LSEG price request failed; using Yahoo: {exc}")
             primary = pd.DataFrame()
@@ -467,7 +473,7 @@ class ProviderChain(DataSource):
         missing: list[str] = []
         if fallback_tickers:
             yahoo_names = {t: self.identifiers.yahoo(t) for t in fallback_tickers}
-            df = self.fallback.get_prices(list(dict.fromkeys(yahoo_names.values())), start, end)
+            df = getattr(self.fallback, method)(list(dict.fromkeys(yahoo_names.values())), start, end)
             for ticker, yahoo_ticker in yahoo_names.items():
                 if yahoo_ticker in df.columns and not df[yahoo_ticker].dropna().empty:
                     out[ticker] = df[yahoo_ticker]

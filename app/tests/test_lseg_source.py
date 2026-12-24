@@ -327,3 +327,20 @@ def test_chain_makes_one_primary_call_and_uses_the_pricing_providers_currency():
     assert list(df.columns) == ["AAA.TO", "NVDA"]
     assert chain.price_currency("NVDA") == "USD"  # not LSEG's COP listing
     assert chain.price_currency("AAA.TO") == "CAD"
+
+
+def test_benchmark_prices_use_the_fallbacks_total_return_series():
+    from portfolio_tracker.cli import _fetch_blend_prices
+
+    class Fallback(_Fallback):
+        def get_total_return_prices(self, tickers, start, end):
+            return pd.DataFrame({tickers[0]: [4.0]}, index=[pd.Timestamp(start)])
+
+        def get_classification(self, _ticker):
+            return {"quote_type": "ETF", "currency": "CAD"}
+
+    chain = ProviderChain(_Primary(), Fallback(), IdentifierMap())
+    day = date(2026, 1, 1)
+    # _Primary has no total-return method, so routing falls through to the fallback.
+    assert _fetch_blend_prices([("XIC.TO", 1.0)], chain, day, day)["XIC.TO"].iloc[0] == 4.0
+    assert chain.get_prices(["XIC.TO"], day, day).iloc[0, 0] == 5.0

@@ -36,12 +36,20 @@ class YahooDataSource(DataSource):
     # ----- prices -----
 
     def get_prices(self, tickers, start, end):
+        return self._get_closes(tickers, start, end, auto_adjust=False, cache_key="yahoo_close")
+
+    def get_total_return_prices(self, tickers, start, end):
+        return self._get_closes(tickers, start, end, auto_adjust=True, cache_key="yahoo")
+
+    def _get_closes(self, tickers, start, end, auto_adjust, cache_key):
+        """Closes per ticker. Yahoo's Close is always split-adjusted; `auto_adjust`
+        also adjusts it for dividends. The two are cached under separate keys."""
         results = {}
         to_fetch = []
 
         for t in tickers:
             cached = self.cache.get_prices(
-                t, start, end, provider="yahoo", max_edge_gap_days=7,
+                t, start, end, provider=cache_key, max_edge_gap_days=7,
                 max_trailing_gap_days=MAX_TRAILING_GAP_DAYS,
             ) if self.cache else None
             if cached is not None:
@@ -56,24 +64,24 @@ class YahooDataSource(DataSource):
                     to_fetch,
                     start=start,
                     end=end + timedelta(days=1),
-                    auto_adjust=True,
+                    auto_adjust=auto_adjust,
                     progress=False,
                     group_by="ticker",
                 )
 
-            fetched = {t: self._extract_adj_close(df, t) for t in to_fetch}
+            fetched = {t: self._extract_close(df, t) for t in to_fetch}
             fetched = {t: s for t, s in fetched.items() if not s.empty}
             if self.cache:
                 self.prefetch_classifications(list(fetched))
                 for t, series in fetched.items():
-                    self.cache.put_prices(t, series, currency=self._get_currency(t), provider="yahoo")
+                    self.cache.put_prices(t, series, currency=self._get_currency(t), provider=cache_key)
             results.update(fetched)
 
         # Tickers Yahoo has no data for are left out; callers check for them.
         return pd.DataFrame({t: results[t] for t in tickers if t in results})
 
     @staticmethod
-    def _extract_adj_close(df: pd.DataFrame, ticker: str) -> pd.Series:
+    def _extract_close(df: pd.DataFrame, ticker: str) -> pd.Series:
         if df.empty:
             return pd.Series(dtype=float)
         if isinstance(df.columns, pd.MultiIndex):
@@ -114,7 +122,7 @@ class YahooDataSource(DataSource):
                 auto_adjust=True,
                 progress=False,
             )
-        series = self._extract_adj_close(df, symbol)
+        series = self._extract_close(df, symbol)
         if series.empty:
             raise KeyError(f"No FX data for {pair} between {start} and {end}")
         # FX trades 24/5; reindex to daily and forward-fill weekends
