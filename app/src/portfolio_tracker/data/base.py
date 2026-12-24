@@ -48,11 +48,21 @@ class DataSource(ABC):
     def get_prices(
         self, tickers: list[str], start: date, end: date
     ) -> pd.DataFrame:
-        """Daily adjusted-close prices in native currency.
+        """Daily closes in native currency, adjusted for splits but not dividends.
 
+        Holdings use these: their dividends are already counted as cash.
         Returns a DataFrame indexed by date with one column per ticker.
         Missing days are gaps (no forward-fill). Callers handle alignment.
         """
+
+    def get_total_return_prices(
+        self, tickers: list[str], start: date, end: date
+    ) -> pd.DataFrame:
+        """Like `get_prices`, but dividend-adjusted where the provider supports it.
+
+        For benchmark components, which have no separate dividend cash.
+        """
+        return self.get_prices(tickers, start, end)
 
     @abstractmethod
     def get_fx(self, base: str, quote: str, start: date, end: date) -> pd.Series:

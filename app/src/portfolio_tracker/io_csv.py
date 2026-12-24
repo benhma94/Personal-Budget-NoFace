@@ -289,6 +289,7 @@ def _parse_raw(raw: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
             "cash_native": float(cash),
             "external_flow_native": float(external_flow),
             "fees": float(fees),
+            "is_split": activity == "CorporateAction" and sub == "SUBDIVISION",
             "note": _safe_str(r.get("name")),
         })
 
@@ -299,7 +300,7 @@ def _parse_raw(raw: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
         df = pd.DataFrame(columns=[
             "date", "account", "ticker", "type", "units",
             "price_native", "currency", "cash_native", "external_flow_native",
-            "fees", "note",
+            "fees", "is_split", "note",
         ])
     return df, warnings
 

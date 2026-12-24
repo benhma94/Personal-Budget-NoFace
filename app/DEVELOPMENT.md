@@ -232,8 +232,9 @@ Open `data/portfolio.xlsx` and maintain the **Config**, **PriceOverrides**, and
 inception date, classification cache TTL, and benchmark blend. InstrumentMap
 maps canonical tickers to LSEG RICs and Yahoo fallback symbols.
 
-PriceOverrides holds manual CAD prices for holdings no provider can price. They
-never update on their own; edit them from **Holdings → Manual prices** on the
+PriceOverrides holds manual CAD prices for holdings no provider can price. A
+price applies from its `updated` date (the report date if blank); earlier days
+are interpolated from your own trade prices. They never update on their own; edit them from **Holdings → Manual prices** on the
 Portfolio tab (which also stamps an `updated` date), then press Refresh.
 
 The benchmark uses direct LSEG indices: `.TRGSPTSE` (S&P/TSX Composite Total
@@ -331,6 +332,16 @@ the size or timing of external cash flows. YTD is reported cumulatively; 1Y, 3Y,
 5Y, and since-inception results are annualized using their actual calendar-day
 length. Risk statistics such as volatility, Sharpe ratio, and beta use the same
 daily TWR series with 252-trading-day risk annualization.
+
+Contributions count from the start of the day and withdrawals at the end of it.
+Units held before a stock split are restated in post-split units for valuation,
+because provider price history is split-adjusted. The refresh log lists days
+where the portfolio moved more than 5 percentage points away from the benchmark;
+check those for data errors, since a few such days can dominate volatility.
+
+Holdings are valued at closes adjusted for splits but not dividends, because
+dividends are already counted as cash. Benchmark components priced by Yahoo use
+dividend-adjusted closes instead, since the benchmark holds no dividend cash.
 
 ## Budget planning
 

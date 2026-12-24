@@ -533,7 +533,9 @@ def _monte_carlo(
         depletion_month[~alive] = 0
     percentile_paths = [_percentile_point(forecast_start, birth_date, balances)]
 
-    log_mean = (math.log1p(nominal_return) - 0.5 * annual_volatility ** 2) / 12
+    # The entered return is a compound (geometric) yearly return, the same way
+    # the fixed-return scenarios use it, so the median path matches the Base case.
+    log_mean = math.log1p(nominal_return) / 12
     monthly_sigma = annual_volatility / math.sqrt(12)
     monthly_inflation = (1 + inflation_rate) ** (1 / 12)
     previous_date = forecast_start

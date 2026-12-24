@@ -11,6 +11,11 @@ from scipy.stats import norm
 
 _Z_95 = 1.6448536269514722  # norm.ppf(0.95)
 _Z_99 = 2.3263478740408408  # norm.ppf(0.99)
+# A diversified portfolio does not move this much in one day (the 1987 crash was
+# about -20%). Larger daily moves come from cash flows the return maths could not
+# see (an unrecorded deposit or transfer, a tiny opening balance), and a single
+# one can multiply the annualized volatility several times over.
+MAX_PLAUSIBLE_DAILY_MOVE = 0.25
 
 
 @dataclass
@@ -36,10 +41,18 @@ def compute_risk(
     portfolio_value_cad: float,
     trading_days_per_year: int = 252,
 ) -> RiskMetrics:
-    """Annualized risk metrics. All inputs are daily TWR series."""
+    """Annualized risk metrics. All inputs are daily TWR series.
+
+    The series are built on calendar days with prices carried over weekends and
+    holidays, so days where neither the portfolio nor the benchmark moved are
+    dropped before annualizing by trading days. Portfolio moves larger than
+    ``MAX_PLAUSIBLE_DAILY_MOVE`` are treated as data errors and left out.
+    """
     p = portfolio_daily_returns.dropna()
     b = benchmark_daily_returns.reindex(p.index).dropna()
     p = p.reindex(b.index).dropna()
+    keep = ((p != 0) | (b != 0)) & (p.abs() <= MAX_PLAUSIBLE_DAILY_MOVE)
+    p, b = p[keep], b[keep]
 
     n = trading_days_per_year
     sqrt_n = math.sqrt(n)

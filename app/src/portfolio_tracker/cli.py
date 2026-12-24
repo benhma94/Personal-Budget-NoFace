@@ -32,6 +32,7 @@ from portfolio_tracker.portfolio import (
     daily_external_cash_flows_cad,
     interpolated_prices_from_transactions,
     reconstruct_daily_units,
+    split_adjusted_units,
 )
 from portfolio_tracker.returns import (
     annualize_return,
@@ -134,7 +135,9 @@ def _run_main(argv: list[str]) -> int:
     else:
         prices_cad = pd.DataFrame(index=units.index)
 
-    prices_cad = _apply_price_overrides(prices_cad, units.index, price_overrides)
+    prices_cad = _apply_price_overrides(
+        prices_cad, units.index, price_overrides, transactions, fx_callables
+    )
 
     interpolated_prices = interpolated_prices_from_transactions(
         transactions, unpriceable, start, as_of, fx_callables
@@ -148,7 +151,11 @@ def _run_main(argv: list[str]) -> int:
         print(f"  No provider price, override, or transaction history for: {still_unpriceable}")
 
     common = [c for c in prices_cad.columns if c in units.columns]
-    pv = daily_portfolio_value_cad(units[common], prices_cad[common], cash_bal)
+    valuation_units = split_adjusted_units(
+        transactions, start, as_of,
+        raw_tickers=set(price_overrides) | set(interpolated_prices.columns),
+    )
+    pv = daily_portfolio_value_cad(valuation_units[common], prices_cad[common], cash_bal)
     twr_daily = daily_twr(pv, ext_cf)
 
     current_positions = _current_position_values(units, prices_cad)
@@ -161,6 +168,8 @@ def _run_main(argv: list[str]) -> int:
     )
     blend_prices = _fetch_blend_prices(benchmark_blend, source, start, as_of)
     bench_daily = blended_benchmark_daily_returns(benchmark_blend, blend_prices)
+    for line in _unusual_return_lines(twr_daily, bench_daily, ext_cf, transactions):
+        print(line)
     benchmark_values = cash_flow_matched_values(bench_daily, ext_cf)
 
     perf = _build_performance_table(twr_daily, bench_daily, start, as_of, pv, ext_cf)
@@ -360,16 +369,70 @@ def _stale_price_tickers(prices_native, as_of, max_gap_days=MAX_TRAILING_GAP_DAY
     return sorted(stale)
 
 
-def _apply_price_overrides(prices_cad, index, price_overrides):
-    """Inject override-priced tickers as constant series across the index."""
+def _apply_price_overrides(prices_cad, index, price_overrides, transactions, fx_to_cad):
+    """Inject manually priced tickers.
+
+    The manual price applies from its ``updated`` date (the end of the index
+    if blank). Earlier days are interpolated from the owner's own trade prices,
+    because applying today's price to the past makes value jump on the purchase
+    date. Without an earlier trade price the series is constant.
+    """
     out = prices_cad.copy()
     for ticker, info in price_overrides.items():
         # Override price is in 'currency'; for CAD it's already CAD. Non-CAD overrides
         # would require FX conversion — keep v1 simple by requiring overrides in CAD.
         if info["currency"] != "CAD":
             continue
-        out[ticker] = pd.Series(info["price"], index=index)
+        updated = pd.to_datetime(info.get("updated") or None, errors="coerce")
+        anchor = index[-1] if pd.isna(updated) else min(max(updated, index[0]), index[-1])
+        dates = pd.to_datetime(transactions["date"])
+        trades = transactions[
+            (transactions["ticker"] == ticker)
+            & transactions["type"].isin({"BUY", "SELL"})
+            & (transactions["price_native"].astype(float) > 0)
+            & (dates >= index[0]) & (dates < anchor)
+        ]
+        points = pd.DataFrame([
+            *(
+                {
+                    "date": row["date"],
+                    "price_native": float(row["price_native"]) * fx_to_cad[row["currency"]](row["date"]),
+                }
+                for _, row in trades.iterrows()
+            ),
+            {"date": anchor, "price_native": float(info["price"])},
+        ]).assign(ticker=ticker, type="BUY", currency="CAD")
+        out[ticker] = interpolated_prices_from_transactions(
+            points, [ticker], index[0], index[-1], {"CAD": lambda _ts: 1.0}
+        )[ticker]
     return out
+
+
+_UNUSUAL_RETURN_GAP = 0.05
+
+
+def _unusual_return_lines(twr_daily, bench_daily, external_flows, transactions):
+    """Log lines for days the portfolio moved far from its benchmark.
+
+    Such days are often data problems (a bad price, a mis-valued transfer)
+    and dominate volatility. Amounts are left out on purpose.
+    """
+    returns = pd.concat({"p": twr_daily, "b": bench_daily}, axis=1).dropna()
+    unusual = returns[(returns["p"] - returns["b"]).abs() > _UNUSUAL_RETURN_GAP]
+    if unusual.empty:
+        return []
+    split_dates = set()
+    if "is_split" in transactions.columns:
+        split_dates = set(pd.to_datetime(transactions.loc[transactions["is_split"].astype(bool), "date"]))
+    lines = [f"Days more than {_UNUSUAL_RETURN_GAP:.0%} away from the benchmark (check for data errors):"]
+    for ts, row in unusual.iterrows():
+        flow = float(external_flows.get(ts, 0.0))
+        events = [name for name, hit in (
+            ("deposit", flow > 0), ("withdrawal", flow < 0), ("split", ts in split_dates),
+        ) if hit]
+        note = f" [{', '.join(events)}]" if events else ""
+        lines.append(f"  {ts.date()}: portfolio {row['p']:+.1%}, benchmark {row['b']:+.1%}{note}")
+    return lines
 
 
 def _build_fx_callables(transactions, source, start, end):
@@ -398,7 +461,7 @@ def _make_fx_lookup(series):
 
 def _fetch_blend_prices(blend, source, start, end):
     tickers = [t for t, _ in blend]
-    prices = source.get_prices(tickers, start, end)
+    prices = source.get_total_return_prices(tickers, start, end)
     ticker_currencies = {t: source.get_classification(t).get("currency") or "USD" for t in tickers}
     prices_cad = convert_prices_to_cad(prices, ticker_currencies, source)
     return {t: prices_cad[t].dropna() for t in tickers}
@@ -819,7 +882,7 @@ def _build_dashboard_payload(
             "Treynor": risk.treynor,
             "Jensen's Alpha": risk.jensens_alpha,
             "Risk-Free Rate": float(risk_free_rate),
-            "Observations Method": "daily TWR; 252 trading-day annualization",
+            "Observations Method": "daily TWR on market days; moves over 25% left out as data errors; 252 trading-day annualization",
         },
     }
 

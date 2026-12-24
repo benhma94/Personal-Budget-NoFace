@@ -27,15 +27,20 @@ def daily_portfolio_value_cad(
 def daily_twr(values: pd.Series, external_flows: pd.Series) -> pd.Series:
     """Daily time-weighted return.
 
-    factor_t = (V_t − CF_t) / V_{t−1}, return_t = factor_t − 1.
-    Assumes flow occurs at start of day (Modified Dietz simplification).
-    First day is NaN. Days where V_{t−1} == 0 yield NaN to avoid division by zero.
+    return_t = (V_t − min(CF_t, 0)) / (V_{t−1} + max(CF_t, 0)) − 1.
+    Contributions count from the start of the day, so gains on new money are
+    measured against that money rather than the (possibly tiny) prior balance.
+    Withdrawals count at the end of the day, so emptying an account does not
+    leave a near-zero denominator.
+    First day is NaN, as are days where V_{t−1} == 0 or the denominator is <= 0.
     """
     aligned_flows = external_flows.reindex(values.index, fill_value=0.0)
     prev = values.shift(1)
+    opening = prev + aligned_flows.clip(lower=0.0)
+    closing = values - aligned_flows.clip(upper=0.0)
     with np.errstate(divide="ignore", invalid="ignore"):
-        factor = (values - aligned_flows) / prev
-    factor = factor.where(prev != 0, np.nan)
+        factor = closing / opening
+    factor = factor.where((prev != 0) & (opening > 0), np.nan)
     return factor - 1.0
 
 
@@ -197,8 +202,8 @@ def cash_flow_matched_values(
     """Synthetic account value after applying dated flows to daily returns.
 
     This creates a benchmark portfolio that receives the same contributions
-    and withdrawals as the real portfolio. Flows are invested at the start of
-    the day, matching :func:`daily_twr`'s convention.
+    and withdrawals as the real portfolio. All flows are applied at the start
+    of the day; :func:`daily_twr` does the same for contributions.
     """
     idx = external_flows.index.union(daily_returns.index).sort_values()
     returns = pd.to_numeric(daily_returns, errors="coerce").reindex(idx).fillna(0.0)

@@ -535,7 +535,9 @@ def forecast_with_tax(
 
     # ---- Monte Carlo for the selected strategy ----
     rng = np.random.default_rng(seed)
-    log_mean = math.log1p(nominal_return) - 0.5 * annual_volatility ** 2
+    # Compound (geometric) yearly return, as in the fixed-return scenarios, so
+    # the median path matches the Base case.
+    log_mean = math.log1p(nominal_return)
     shocks = np.stack([
         rng.normal(log_mean * f, annual_volatility * math.sqrt(f), simulations) for f in fractions
     ], axis=1) if len(fractions) else np.zeros((simulations, 0))

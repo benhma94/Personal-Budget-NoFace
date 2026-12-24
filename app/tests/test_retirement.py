@@ -553,3 +553,24 @@ def test_depletion_age_statistics_and_success_probability():
 def test_invalid_probabilistic_and_schedule_inputs_are_rejected(overrides, message):
     with pytest.raises(ValueError, match=message):
         forecast_retirement(_inputs(**overrides), start_date=date(2026, 1, 1))
+
+
+def test_monte_carlo_median_compounds_at_the_entered_return():
+    # The entered return is a compound yearly return in both views, so with no
+    # withdrawals the median Monte Carlo path lands on the Base scenario.
+    inputs = _inputs(
+        starting_portfolio=100_000,
+        annual_spending=0.0,
+        nominal_return=0.05,
+        inflation_rate=0.02,
+        annual_volatility=0.15,
+        date_of_birth="1960-01-01",
+        retirement_start_date="2026-01-01",
+        plan_through_age=96,
+    )
+
+    result = forecast_retirement(inputs, start_date=date(2026, 1, 1))
+
+    base = next(row for row in result["scenarios"] if row["key"] == "base")
+    median = result["probabilistic"]["ending_balance_percentiles"]["p50"]
+    assert median == pytest.approx(base["ending_balance"], rel=0.05)

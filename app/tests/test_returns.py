@@ -78,6 +78,20 @@ def test_twr_pure_appreciation():
     assert twr.iloc[1] == pytest.approx(0.10)
 
 
+def test_twr_measures_deposit_day_gain_against_the_deposit():
+    """A 1% gain on a large deposit is not a 100% return on the small prior balance."""
+    dates = pd.date_range("2024-01-01", periods=2, freq="D")
+    twr = daily_twr(pd.Series([100.0, 10_201.0], index=dates), pd.Series([0.0, 10_000.0], index=dates))
+    assert twr.iloc[1] == pytest.approx(0.01)
+
+
+def test_twr_full_withdrawal_keeps_that_days_return():
+    dates = pd.date_range("2024-01-01", periods=3, freq="D")
+    twr = daily_twr(pd.Series([100.0, 0.0, 0.0], index=dates), pd.Series([0.0, -102.0, 0.0], index=dates))
+    assert twr.iloc[1] == pytest.approx(0.02)
+    assert math.isnan(twr.iloc[2])
+
+
 # ----- period_twr -----
 
 def test_period_twr_compounds_daily_returns():

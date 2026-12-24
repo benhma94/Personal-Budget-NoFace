@@ -63,7 +63,8 @@ class _DownloadLibrary:
         self.frame = frame
         self.info_calls = []
 
-    def download(self, tickers, **_kwargs):
+    def download(self, tickers, **kwargs):
+        self.auto_adjust = kwargs["auto_adjust"]
         return self.frame
 
     def Ticker(self, ticker):
@@ -94,3 +95,30 @@ def test_get_prices_omits_empty_tickers_and_prefetches_classifications(tmp_path)
     assert list(df.columns) == ["AAA", "BBB"]
     assert sorted(source._yf.info_calls) == ["AAA", "BBB"]  # once each, via the prefetch
     assert source.cache.get_classification("AAA", 7, provider="yahoo")["currency"] == "USD"
+
+
+def test_holding_and_total_return_prices_are_fetched_and_cached_separately(tmp_path):
+    from datetime import date
+
+    from portfolio_tracker.data.cache import Cache
+
+    index = pd.to_datetime(["2026-01-02", "2026-01-05"])
+    source = object.__new__(YahooDataSource)
+    source.cache = Cache(tmp_path / "cache.sqlite")
+    source.classification_ttl_days = 7
+    source._yf = _DownloadLibrary(None)
+    args = (["AAA"], date(2026, 1, 2), date(2026, 1, 5))
+
+    def frame(first):
+        return pd.concat({"AAA": pd.DataFrame({"Close": [first, 10.0]}, index=index)}, axis=1)
+
+    source._yf.frame = frame(9.5)
+    source.get_total_return_prices(*args)
+    assert source._yf.auto_adjust is True
+    source._yf.frame = frame(10.0)
+    source.get_prices(*args)
+    assert source._yf.auto_adjust is False
+
+    source._yf.frame = pd.DataFrame()  # both now come from the cache
+    assert source.get_total_return_prices(*args)["AAA"].iloc[0] == 9.5
+    assert source.get_prices(*args)["AAA"].iloc[0] == 10.0

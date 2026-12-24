@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Callable, Mapping
+from typing import Callable, Collection, Mapping
 
 import pandas as pd
 
@@ -35,6 +35,47 @@ def reconstruct_daily_units(
     )
 
     units = deltas.reindex(idx, fill_value=0.0).cumsum()
+    return units
+
+
+def split_adjusted_units(
+    transactions: pd.DataFrame,
+    start: date,
+    end: date,
+    raw_tickers: Collection[str] = (),
+) -> pd.DataFrame:
+    """Daily units with holdings before a split restated in post-split units.
+
+    Providers restate past prices for splits, so past units must be restated
+    too or value jumps on the split date. Use only for valuation against those
+    prices. ``raw_tickers`` are priced from unadjusted transaction prices and
+    keep their original units. Accounts are handled separately because each
+    may record the split on a different day.
+    """
+    units = reconstruct_daily_units(transactions, start, end)
+    if "is_split" not in transactions.columns or units.empty:
+        return units
+
+    dates = pd.to_datetime(transactions["date"])
+    in_range = transactions[
+        dates.between(pd.Timestamp(start), pd.Timestamp(end))
+        & transactions["type"].isin({"BUY", "SELL"})
+        & ~transactions["ticker"].isin(raw_tickers)
+    ]
+    is_split = in_range["is_split"].astype(bool)
+    split_keys = in_range.loc[is_split, ["account", "ticker"]].drop_duplicates()
+    for account, ticker in split_keys.itertuples(index=False):
+        rows = in_range[(in_range["account"] == account) & (in_range["ticker"] == ticker)]
+        held = reconstruct_daily_units(rows, start, end)[ticker]
+        adjusted = held.copy()
+        splits = rows[rows["is_split"].astype(bool)]
+        for split_date, added in splits.groupby(pd.to_datetime(splits["date"]))["units"].sum().items():
+            before = held.index < split_date
+            held_before = float(held[before].iloc[-1]) if before.any() else 0.0
+            if held_before <= 0 or held_before + added <= 0:
+                continue
+            adjusted[before] *= (held_before + added) / held_before
+        units[ticker] += adjusted - held
     return units
 
 
