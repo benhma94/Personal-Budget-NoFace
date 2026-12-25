@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -32,7 +36,7 @@ class FakeManager:
             return None
         return SimpleNamespace(TargetFullRelease=SimpleNamespace(Version=self.newer))
 
-    def download_updates(self, update) -> None:
+    def download_updates(self, update, progress_callback=None) -> None:
         self.downloaded.append(update)
 
     def wait_exit_then_apply_updates(self, update, silent=False, restart=True) -> None:
@@ -63,6 +67,59 @@ def test_newer_version_is_downloaded_and_offered():
     # Once downloaded, another check doesn't fetch it again.
     assert service.check_now(wait=True)["state"] == "ready"
     assert manager.checks == 1
+
+
+class SlowDownloadManager(FakeManager):
+    """A newer release whose download takes a while, like the real ~80 MB package."""
+
+    def __init__(self, newer: str) -> None:
+        super().__init__(newer=newer)
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def download_updates(self, update, progress_callback=None) -> None:
+        self.started.set()
+        if progress_callback is not None:
+            progress_callback(42)
+        assert self.release.wait(5)
+        self.downloaded.append(update)
+
+
+def test_newer_version_is_offered_while_it_downloads():
+    # The hub used to say nothing about a newer release until the whole package
+    # had downloaded, so NOFACE opened with no prompt and a short session never
+    # offered the update at all.
+    manager = SlowDownloadManager(newer="0.1.21")
+    service = _service(manager)
+    service.check_now()
+    assert manager.started.wait(5)
+    status = service.status()
+    assert status["state"] == "downloading"
+    assert status["available_version"] == "0.1.21"
+    assert status["release_url"].endswith("/releases/tag/v0.1.21")
+    assert status["progress"] == 42
+    # It can't be installed until the download finishes.
+    with pytest.raises(ValueError):
+        service.request_restart(lambda: None)
+    assert service.apply_on_exit() is False
+    manager.release.set()
+    service._worker.join(5)
+    status = service.status()
+    assert status["state"] == "ready"
+    assert status["available_version"] == "0.1.21"
+    assert status["progress"] == 100
+
+
+def test_failed_download_is_not_offered():
+    class BrokenDownload(FakeManager):
+        def download_updates(self, update, progress_callback=None) -> None:
+            raise OSError("connection reset")
+
+    service = _service(BrokenDownload(newer="0.1.21"))
+    status = service.check_now(wait=True)
+    assert status["state"] == "error"
+    assert status["available_version"] is None
+    assert service.apply_on_exit() is False
 
 
 def test_failed_check_is_reported_not_raised():
@@ -188,3 +245,47 @@ def test_update_routes_reach_the_updater(tmp_path):
         status, body = request_json(base, "POST", "/api/update/restart")
         assert status == 200 and body["restarting"] is True
         assert callable(updater.shutdown)
+
+
+# ------------------------------------------------------------- hub banner --
+_HUB_JS = Path(__file__).parent.parent / "src" / "finance_hub" / "assets" / "hub.js"
+_BANNER_HARNESS = Path(__file__).parent / "js" / "update_banner.js"
+
+
+def _banner(statuses: list[dict]) -> list[dict]:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't installed")
+    run = subprocess.run(
+        [node, str(_BANNER_HARNESS), str(_HUB_JS)],
+        input=json.dumps(statuses), capture_output=True, text=True, timeout=30, check=True,
+    )
+    return json.loads(run.stdout)
+
+
+def test_banner_announces_a_newer_version_while_it_downloads():
+    release = "https://github.com/benhma94/Personal-Budget-NoFace/releases/tag/v0.1.21"
+    seen = _banner([
+        {"enabled": True, "state": "idle", "current_version": "0.1.20"},
+        {"enabled": True, "state": "downloading", "current_version": "0.1.20",
+         "available_version": "0.1.21", "progress": 42, "release_url": release},
+        {"enabled": True, "state": "ready", "current_version": "0.1.20",
+         "available_version": "0.1.21", "progress": 100, "release_url": release},
+    ])
+    idle, downloading, ready = seen
+    # Before the first check starts, the page looks again within seconds,
+    # not after the ten-minute idle poll.
+    assert idle["banner"] is False and idle["next_poll_ms"] == 2000
+    assert downloading["banner"] is True
+    assert downloading["title"] == "NOFACE 0.1.21 is available."
+    assert "42%" in downloading["detail"]
+    assert downloading["restart"] is False
+    assert downloading["foot"] == "Downloading NOFACE 0.1.21 (42%)\u2026"
+    assert ready["banner"] is True and ready["restart"] is True
+    assert ready["title"] == "NOFACE 0.1.21 is ready."
+
+
+def test_banner_stays_hidden_when_up_to_date():
+    seen = _banner([{"enabled": True, "state": "current", "current_version": "0.1.21",
+                     "checked_at": "2026-12-25T22:00:00+00:00"}])
+    assert seen[0]["banner"] is False

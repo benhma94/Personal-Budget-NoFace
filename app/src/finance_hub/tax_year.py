@@ -1,9 +1,9 @@
 """Registered room for the Taxes tab: RRSP, TFSA and FHSA for one tax year.
 
 Pure functions over data the caller passes in: the year's flat rules mapping
-(parameter key -> value, from ``tax_params``), long history series, what Ben
+(parameter key -> value, from ``tax_params``), long history series, what the user
 entered from CRA, and the contributions and withdrawals read from the
-Portfolio export and the Journal. No files, no network, no clock: the shape of
+Portfolio export (the only source of registered accounts). No files, no network, no clock: the shape of
 every result is frozen in ``docs/contracts/tax-year-payload.md``.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any
 
 KINDS = ("rrsp", "tfsa", "fhsa")
 LABELS = {"rrsp": "RRSP", "tfsa": "TFSA", "fhsa": "FHSA"}
-SOURCE_LABELS = {"journal": "Journal", "portfolio": "Portfolio export"}
+SOURCE_LABELS = {"portfolio": "Portfolio export"}
 _TFSA_FIRST_YEAR = 2009
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -27,8 +27,8 @@ class Flow:
     kind: str        # "rrsp" | "tfsa" | "fhsa"
     direction: str   # "in" (contribution) | "out" (withdrawal)
     amount: float    # positive dollars
-    source: str      # "portfolio" | "journal"
-    account: str     # export id "TFSA|abc123" or Ledger account name
+    source: str      # "portfolio"
+    account: str     # export id "TFSA|abc123"
 
 
 # --------------------------------------------------------------------------
@@ -132,44 +132,11 @@ def flows_from_portfolio(rows: Iterable[Mapping[str, Any]]) -> tuple[list[Flow],
             what = "contribution" if direction == "in" else "withdrawal"
             warnings.append(
                 f"Skipped a {currency} {what} to a {LABELS[kind]} on {day.isoformat()}; "
-                "enter CAD amounts in the Journal instead."
+                "only CAD amounts count toward room."
             )
             continue
         flows.append(Flow(day, kind, direction, abs(amount), "portfolio", account))
     return flows, warnings
-
-
-def flows_from_journal(
-    rows: Iterable[Mapping[str, Any]],
-    account_kinds: Mapping[str, str],
-    balance_accounts: Iterable[str],
-) -> list[Flow]:
-    """Transfers into and out of Ledger accounts marked as registered.
-
-    A contribution debits a marked account and credits a balance account not
-    marked with the same kind; a withdrawal is the reverse. Rows against
-    income or expense categories never count. A negative amount swaps sides.
-    """
-    balances = {str(name).strip() for name in balance_accounts}
-    kinds = {str(name).strip(): kind for name, kind in account_kinds.items() if kind in KINDS}
-    flows: list[Flow] = []
-    for row in rows:
-        amount = _to_float(row.get("amount"))
-        if not amount:
-            continue
-        debit = str(row.get("debit") or "").strip()
-        credit = str(row.get("credit") or "").strip()
-        if amount < 0:
-            debit, credit, amount = credit, debit, -amount
-        if debit not in balances or credit not in balances:
-            continue
-        day = _to_date(row.get("date"))
-        debit_kind, credit_kind = kinds.get(debit), kinds.get(credit)
-        if debit_kind is not None and credit_kind != debit_kind:
-            flows.append(Flow(day, debit_kind, "in", amount, "journal", debit))
-        if credit_kind is not None and debit_kind != credit_kind:
-            flows.append(Flow(day, credit_kind, "out", amount, "journal", credit))
-    return flows
 
 
 def _of_kind(flows: Iterable[Flow], kind: str) -> list[Flow]:
@@ -192,7 +159,7 @@ def _flow_rows(flows: list[Flow], counts_for: int) -> list[dict]:
 
 
 def _source_label(source: str, account: str) -> str:
-    name = account.split("|", 1)[0] if source == "portfolio" else account
+    name = account.split("|", 1)[0]
     return f"{name} ({SOURCE_LABELS.get(source, source)})"
 
 
@@ -406,6 +373,12 @@ def _rules_for(year: int, rules: Mapping[str, Any],
     return rules_by_year[nearest]
 
 
+def fhsa_first_contribution(flows: Iterable[Flow]) -> date | None:
+    """The day of the first FHSA contribution, the default opening year's source."""
+    days = [f.date for f in flows if f.kind == "fhsa" and f.direction == "in"]
+    return min(days) if days else None
+
+
 def fhsa_period_last_year(rules: Mapping[str, Any], fhsa: Mapping[str, Any] | None,
                           birth_year: int | None) -> int | None:
     """The last year of the participation period (it ends Dec 31 of it)."""
@@ -509,6 +482,41 @@ def fhsa_room(year: int, rules: Mapping[str, Any], entered: Mapping[str, Any] | 
 
 
 # --------------------------------------------------------------------------
+# Lifetime contributions
+# --------------------------------------------------------------------------
+
+def lifetime_totals(year: int, rules: Mapping[str, Any], flows: Iterable[Flow]) -> list[dict]:
+    """All-time contributions and withdrawals per kind, by calendar date
+    through Dec 31 of ``year`` (an RRSP contribution made Jan 1 to Mar 1 of
+    the next year is not in the total yet). The FHSA row also shows the
+    lifetime limit of ``year``'s rules and what is left of it; withdrawals
+    never give lifetime room back."""
+    through = date(year, 12, 31)
+    flows = [f for f in flows if f.date <= through]
+    rows = []
+    for kind in KINDS:
+        own = _of_kind(flows, kind)
+        contributed = _sum(own, "in")
+        withdrawn = _sum(own, "out")
+        limit = left = None
+        if kind == "fhsa":
+            limit = float(rules["ca.fhsa.lifetime_limit"])
+            left = max(0.0, limit - contributed)
+        rows.append({
+            "kind": kind,
+            "label": LABELS[kind],
+            "contributed": _num(contributed),
+            "withdrawn": _num(withdrawn),
+            "net": _num(contributed - withdrawn),
+            "first_year": own[0].date.year if own else None,
+            "count": len(own),
+            "limit": None if limit is None else _num(limit),
+            "left": None if left is None else _num(left),
+        })
+    return rows
+
+
+# --------------------------------------------------------------------------
 # Summary
 # --------------------------------------------------------------------------
 
@@ -552,6 +560,12 @@ def summarize(year: int, rules: Mapping[str, Any],
               rules_by_year: Mapping[int, Mapping[str, Any]] | None) -> dict:
     inputs = inputs or {}
     flows = list(flows)
+    # The FHSA opening year defaults to the year of the first FHSA
+    # contribution; a year the user entered always wins.
+    first = fhsa_first_contribution(flows)
+    fhsa_inputs = dict(inputs.get("fhsa") or {})
+    if fhsa_inputs.get("opened_year") is None and first is not None:
+        fhsa_inputs["opened_year"] = first.year
     entered = ((inputs.get("years") or {}).get(str(year))) or {}
     birth_year = inputs.get("birth_year")
     birth_year = int(birth_year) if birth_year is not None else None
@@ -560,11 +574,17 @@ def summarize(year: int, rules: Mapping[str, Any],
     rrsp = rrsp_room(year, rules, entered.get("rrsp"), flows)
     tfsa = tfsa_room(year, rules, history, entered.get("tfsa"), flows,
                      birth_year=birth_year, next_rules=next_rules)
-    fhsa = fhsa_room(year, rules, entered.get("fhsa"), inputs.get("fhsa"), flows,
+    fhsa = fhsa_room(year, rules, entered.get("fhsa"), fhsa_inputs, flows,
                      birth_year=birth_year, rules_by_year=rules_by_year)
     accounts = [rrsp, tfsa, fhsa]
     return {
         "accounts": accounts,
+        "lifetime": {"through": date(year, 12, 31).isoformat(),
+                     "rows": lifetime_totals(year, rules, flows)},
         "stats": _stats(year, rrsp, tfsa, fhsa),
         "needs_inputs": [a["kind"] for a in accounts if a["state"] == "needs_input"],
+        "defaults": {"fhsa": {
+            "opened_year": None if first is None else first.year,
+            "first_contribution": None if first is None else first.isoformat(),
+        }},
     }

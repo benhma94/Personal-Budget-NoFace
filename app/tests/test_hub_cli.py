@@ -23,6 +23,26 @@ def test_defaults_match_the_single_launcher_convention():
     assert args.port == 8765
 
 
+def test_host_option_is_gone_and_the_hub_serves_this_machine_only(tmp_path, monkeypatch):
+    """NOFACE is desktop only: no --host option, and the hub binds 127.0.0.1."""
+    import inspect
+
+    import pytest
+
+    from finance_hub import cli, server
+
+    with pytest.raises(SystemExit):
+        _parser().parse_args(["--host", "0.0.0.0"])
+    assert inspect.signature(server.run).parameters["host"].default == "127.0.0.1"
+
+    workbook = tmp_path / "Personal Budget.xlsx"
+    workbook.write_bytes(b"")
+    seen = {}
+    monkeypatch.setattr(cli, "run", lambda *a, **kw: seen.update(kw))
+    assert main(["--workbook", str(workbook), "--no-browser"]) == 0
+    assert "host" not in seen
+
+
 def _load_launcher():
     path = Path(__file__).parents[1] / "launch.pyw"
     # .pyw isn't a recognised source suffix, so the loader must be explicit.

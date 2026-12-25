@@ -62,7 +62,7 @@ def test_registered_accounts_are_in_ledger_and_profile(tmp_path):
         assert name in profile["asset_accounts"]
 
 
-def test_example_tax_year_inputs_mark_exactly_the_registered_accounts():
+def test_example_tax_year_inputs():
     inputs = json.loads(TAX_YEAR.read_text(encoding="utf-8"))
     assert inputs["schema_version"] == 1
     assert inputs["birth_year"] == 1995
@@ -72,6 +72,6 @@ def test_example_tax_year_inputs_mark_exactly_the_registered_accounts():
         "tfsa": {"jan1_room": 9500},
         "fhsa": {"participation_room": 8000},
     }
-    assert inputs["journal_accounts"] == {
-        name: {"kind": kind, "source": "journal"} for name, kind in REGISTERED.items()
-    }
+    # Registered accounts come from the Portfolio export, so nothing marks
+    # Ledger accounts any more.
+    assert "journal_accounts" not in inputs

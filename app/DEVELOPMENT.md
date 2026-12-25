@@ -91,10 +91,10 @@ The Taxes tab (`finance_hub/tax_year_api.py`, engine in `tax_year.py`) shows
 RRSP, TFSA and FHSA room for a tax year. `GET /api/tax-year/payload?year=`
 returns the shape in `docs/contracts/tax-year-payload.md`; `POST
 /api/tax-year/inputs` saves the room you enter to `tax_year.json` beside the
-portfolio payload, never in a workbook. Contributions come from the
-`activities-export-*.csv` files beside the Portfolio workbook and from Journal
-transfers into Ledger accounts you mark as RRSP, TFSA or FHSA; an account
-marked "Also in the Portfolio export" is counted from the export only.
+portfolio payload, never in a workbook. Contributions come only from the
+`activities-export-*.csv` files beside the Portfolio workbook (the Portfolio
+view's registered accounts). The FHSA opening year defaults to the year of
+the first FHSA contribution there until you enter one.
 
 Every limit comes from the tax-parameter files in
 `src/finance_hub/tax_parameters/ca/` (schema: `docs/contracts/tax-parameters.md`),

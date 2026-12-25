@@ -123,7 +123,7 @@
   .view-retirement .scenario-cards > .nf-stat, .view-retirement .metric-grid > .nf-stat { border-top: 0; }
   .view-retirement .scenario-cards > .nf-stat + .nf-stat, .view-retirement .metric-grid > .nf-stat + .nf-stat { border-left: var(--rule-hair) solid var(--color-rule); }
 }
-/* Narrow tablets and phones: live inputs two by two; plan success across the
+/* Narrow windows: live inputs two by two; plan success across the
    top with ending balance and depletion age side by side below it. */
 @media (max-width: 760px) {
   .view-retirement .source-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -133,22 +133,6 @@
   .view-retirement .probability-cards > .nf-stat:first-child { grid-column: 1 / -1; }
   .view-retirement .probability-cards > .nf-stat:nth-child(2) { border-left: 0; }
   .view-retirement .probability-cards > .nf-stat:nth-child(n+2) { border-top: var(--rule-hair) solid var(--color-rule); }
-}
-@media (max-width: 620px) {
-  .view-retirement .source-cards > .nf-stat, .view-retirement .probability-cards > .nf-stat { padding: var(--space-xs) var(--space-sm); }
-  .view-retirement .metric-grid > .nf-stat { padding-inline: var(--space-sm); }
-  .view-retirement .source-cards .nf-stat-value, .view-retirement .probability-cards .nf-stat-value, .view-retirement .metric-grid .nf-stat-value { font-size: var(--text-xl); }
-}
-@media (max-width: 520px) {
-  .view-retirement .rt-fields, .view-retirement .benefit-columns, .view-retirement .schedule-fields { grid-template-columns: minmax(0, 1fr); }
-  .view-retirement .scenario-cards { grid-template-columns: minmax(0, 1fr); }
-  .view-retirement .scenario-cards > .nf-stat { padding-block: var(--space-xs); }
-  .view-retirement .scenario-cards > .nf-stat + .nf-stat { border-left: 0; border-top: var(--rule-hair) solid var(--color-rule); }
-  .view-retirement .retirement-chart { height: 240px; }
-  /* One percentile per line, label left and figure right */
-  .view-retirement .percentile-list { grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); }
-  .view-retirement .percentile-list > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-xs); }
-  .view-retirement .percentile-list dd { font-size: var(--text-md); }
 }
 
 /* Tax-aware results: a fourth withdrawal figure (first-year tax), the
@@ -196,11 +180,6 @@
 .view-retirement .rt-sources-title { margin: 0; font-size: var(--text-md); font-weight: 600; }
 .view-retirement .rt-sources-chart { position: relative; margin-top: var(--space-xs); }
 .view-retirement .rt-order-table td.num { white-space: nowrap; }
-@media (max-width: 620px) {
-  .view-retirement .rt-order-table th, .view-retirement .rt-order-table td { padding-inline: var(--space-2xs); font-size: var(--text-sm); }
-  .view-retirement .rt-order-table thead th, .view-retirement .rt-order-table td.num { white-space: normal; }
-  .view-retirement .rt-order-badge { display: block; width: max-content; margin: var(--space-3xs) 0 0; }
-}
 
 /* Budget scenarios comparison table. */
 .view-retirement .rt-scenario-table th[scope="row"] { font-weight: 500; text-align: left; white-space: normal; }
@@ -213,14 +192,3 @@
 .view-retirement .rt-scenario-actions { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); margin: var(--space-2xs) 0 0 calc(var(--space-2xs) * -1); }
 .view-retirement .rt-scenario-table td.empty { color: var(--color-muted); padding-block: var(--space-lg); text-align: center; white-space: normal; }
 .view-retirement .rt-scenarios[aria-busy="true"] tbody { opacity: .55; transition: opacity var(--dur-short) var(--ease-out); }
-/* Phones: each scenario becomes a block with its three figures in a row,
-   labelled, instead of a table that hides the ready date off-screen. */
-@media (max-width: 620px) {
-  .view-retirement .rt-scenario-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .view-retirement .rt-scenario-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: var(--rule-hair) solid var(--color-rule); }
-  .view-retirement .rt-scenario-table tr > * { border-bottom: 0; }
-  .view-retirement .rt-scenario-table th[scope="row"] { grid-column: 1 / -1; padding-bottom: 0; }
-  .view-retirement .rt-scenario-table td.num { text-align: left; white-space: normal; }
-  .view-retirement .rt-scenario-table td.num::before { content: attr(data-label); display: block; font-size: var(--text-sm); font-weight: 500; color: var(--color-muted); }
-  .view-retirement .rt-scenario-table td.empty { grid-column: 1 / -1; }
-}

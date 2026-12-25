@@ -610,7 +610,7 @@
         <div class="nf-status" id="ty-status" role="status" aria-live="polite">Loading your tax room…</div>
       </div>
       <div class="nf-controls">
-        <div class="nf-seg ty-years" id="ty-years" role="group" aria-label="Tax year" hidden></div>
+        <div class="nf-field ty-years" id="ty-years" hidden><label for="ty-year">Tax year</label><select class="nf-input ty-year-select" id="ty-year"></select></div>
         <button type="button" class="nf-btn" id="ty-edit" aria-expanded="false" aria-controls="ty-form" disabled>Edit room</button>
       </div>
     </header>
@@ -640,6 +640,16 @@
           <span class="nf-skel ty-skel-row ty-skel-short"></span>
         </div>
       </div>
+    </section>
+
+    <section class="nf-panel ty-lifetime" id="ty-lifetime" aria-labelledby="ty-lifetime-title" hidden>
+      <div class="nf-panel-head">
+        <div>
+          <h2 class="nf-panel-title" id="ty-lifetime-title">Lifetime contributions</h2>
+          <p class="nf-note ty-panel-note" id="ty-lifetime-note">Every contribution NOFACE has read, all years</p>
+        </div>
+      </div>
+      <div class="ty-lifetime-body" id="ty-lifetime-body"></div>
     </section>
 
     <section class="nf-panel" id="ty-error" hidden>

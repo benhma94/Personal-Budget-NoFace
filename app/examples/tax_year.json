@@ -8,10 +8,5 @@
       "fhsa": {"participation_room": 8000}
     }
   },
-  "fhsa": {"opened_year": 2026, "first_qualifying_withdrawal_year": null},
-  "journal_accounts": {
-    "RRSP Account": {"kind": "rrsp", "source": "journal"},
-    "TFSA Account": {"kind": "tfsa", "source": "journal"},
-    "FHSA Account": {"kind": "fhsa", "source": "journal"}
-  }
+  "fhsa": {"opened_year": 2026, "first_qualifying_withdrawal_year": null}
 }

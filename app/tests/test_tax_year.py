@@ -56,10 +56,10 @@ ACCOUNT_KEYS = [
 ]
 
 
-def flow(day, kind, direction, amount, source="journal", account=None):
+def flow(day, kind, direction, amount, source="portfolio", account=None):
     if isinstance(day, str):
         day = date.fromisoformat(day)
-    return Flow(day, kind, direction, amount, source, account or f"{kind.upper()} Account")
+    return Flow(day, kind, direction, amount, source, account or f"{kind.upper()}|a1")
 
 
 # --- formatting --------------------------------------------------------------
@@ -139,7 +139,7 @@ def test_rrsp_needs_input_still_shows_flows():
     assert acct["room"] is None and acct["left"] is None
     assert acct["contributed"] == 4000
     assert acct["sources"] == [{
-        "source": "journal", "account": "RRSP Account", "label": "RRSP Account (Journal)",
+        "source": "portfolio", "account": "RRSP|a1", "label": "RRSP (Portfolio export)",
         "contributed": 4000, "withdrawn": 0,
     }]
 
@@ -319,47 +319,6 @@ def test_fhsa_over_warning():
     assert acct["warning"]["penalized"] == 1000
 
 
-# --- flows from the Journal -------------------------------------------------
-
-BALANCES = ["Primary Checking", "Savings Account", "RRSP Account", "TFSA Account",
-            "FHSA Account", "Other TFSA"]
-KINDS_BY_ACCOUNT = {"RRSP Account": "rrsp", "TFSA Account": "tfsa", "FHSA Account": "fhsa",
-                    "Other TFSA": "tfsa"}
-
-
-def jrow(day, debit, credit, amount):
-    return {"date": day, "debit": debit, "credit": credit, "amount": amount, "note": ""}
-
-
-def test_journal_flows():
-    rows = [
-        jrow("2026-02-03", "TFSA Account", "Primary Checking", 10000),   # in
-        jrow("2026-09-18", "Primary Checking", "TFSA Account", 4000),    # out
-        jrow("2026-10-01", "TFSA Account", "Investment Income", 300),    # income: ignored
-        jrow("2026-10-02", "Fees", "TFSA Account", 25),                  # expense: ignored
-        jrow("2026-10-03", "Other TFSA", "TFSA Account", 500),           # same kind: ignored
-        jrow("2026-10-04", "RRSP Account", "Primary Checking", -700),    # negative: out
-        jrow("2026-10-05", "FHSA Account", "RRSP Account", 900),         # RRSP out, FHSA in
-        jrow("2026-10-06", "Savings Account", "Primary Checking", 50),   # unmarked: ignored
-        jrow("2026-10-07", "TFSA Account", "Primary Checking", 0),       # zero: ignored
-    ]
-    flows = ty.flows_from_journal(rows, KINDS_BY_ACCOUNT, BALANCES)
-    assert flows == [
-        Flow(date(2026, 2, 3), "tfsa", "in", 10000, "journal", "TFSA Account"),
-        Flow(date(2026, 9, 18), "tfsa", "out", 4000, "journal", "TFSA Account"),
-        Flow(date(2026, 10, 4), "rrsp", "out", 700, "journal", "RRSP Account"),
-        Flow(date(2026, 10, 5), "fhsa", "in", 900, "journal", "FHSA Account"),
-        Flow(date(2026, 10, 5), "rrsp", "out", 900, "journal", "RRSP Account"),
-    ]
-
-
-def test_journal_unmarked_account_not_counted():
-    # A portfolio-sourced TFSA is not in account_kinds, so its rows don't count here.
-    rows = [jrow("2026-02-03", "Wealthsimple TFSA", "Primary Checking", 1000)]
-    flows = ty.flows_from_journal(rows, {}, BALANCES + ["Wealthsimple TFSA"])
-    assert flows == []
-
-
 # --- flows from the Portfolio export ---------------------------------------
 
 class FakeTimestamp:
@@ -403,7 +362,7 @@ def test_portfolio_flows():
     ]
     assert warnings == [
         "Skipped a USD contribution to a TFSA on 2026-03-01; "
-        "enter CAD amounts in the Journal instead."
+        "only CAD amounts count toward room."
     ]
 
 
@@ -427,25 +386,22 @@ def test_portfolio_flows_without_external_column():
 def test_summarize_reproduces_fixture():
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     inputs = fixture["inputs"]
-    rows = [
-        jrow("2015-01-05", "TFSA Account", "Savings Account", 100000),
-        jrow("2020-06-01", "Savings Account", "TFSA Account", 6000),
-        jrow("2025-05-01", "FHSA Account", "Primary Checking", 3000),
-        jrow("2026-02-03", "TFSA Account", "Primary Checking", 10000),
-        jrow("2026-02-15", "RRSP Account", "Primary Checking", 5000),
-        jrow("2026-04-01", "FHSA Account", "Savings Account", 13000),
-        jrow("2026-09-18", "Primary Checking", "TFSA Account", 4000),
-        jrow("2026-11-14", "RRSP Account", "Primary Checking", 8000),
-        jrow("2027-02-10", "RRSP Account", "Primary Checking", 3000),
-        jrow("2026-12-24", "Groceries", "Primary Checking", 80),
+    flows = [
+        flow("2015-01-05", "tfsa", "in", 100000, account="TFSA|t1"),
+        flow("2020-06-01", "tfsa", "out", 6000, account="TFSA|t1"),
+        flow("2025-05-01", "fhsa", "in", 3000, account="FHSA|f1"),
+        flow("2026-02-03", "tfsa", "in", 10000, account="TFSA|t1"),
+        flow("2026-02-15", "rrsp", "in", 5000, account="RRSP|r1"),
+        flow("2026-04-01", "fhsa", "in", 13000, account="FHSA|f1"),
+        flow("2026-09-18", "tfsa", "out", 4000, account="TFSA|t1"),
+        flow("2026-11-14", "rrsp", "in", 8000, account="RRSP|r1"),
+        flow("2027-02-10", "rrsp", "in", 3000, account="RRSP|r1"),
     ]
-    account_kinds = {name: m["kind"] for name, m in inputs["journal_accounts"].items()
-                     if m["source"] == "journal"}
-    balances = [a["name"] for a in fixture["ledger_accounts"]]
-    flows = ty.flows_from_journal(rows, account_kinds, balances)
     result = ty.summarize(2026, RULES_2026, HISTORY, inputs, flows, rules_by_year=RULES_BY_YEAR)
-    assert list(result) == ["accounts", "stats", "needs_inputs"]
+    assert list(result) == ["accounts", "lifetime", "stats", "needs_inputs", "defaults"]
+    assert result["defaults"] == fixture["defaults"]
     assert result["accounts"] == fixture["accounts"]
+    assert result["lifetime"] == fixture["lifetime"]
     assert result["stats"] == fixture["stats"]
     assert result["needs_inputs"] == fixture["needs_inputs"]
     # Same JSON text too (ints stay ints).
@@ -458,17 +414,38 @@ def test_summarize_needs_inputs_and_stats():
     flows = [flow("2026-04-01", "fhsa", "in", 1000), flow("2026-04-02", "tfsa", "in", 500)]
     result = ty.summarize(2026, RULES_2026, HISTORY, {"schema_version": 1}, flows,
                           rules_by_year=RULES_BY_YEAR)
-    assert result["needs_inputs"] == ["rrsp", "tfsa", "fhsa"]
+    # The FHSA opening year defaults to the first contribution's year, so
+    # only RRSP and TFSA still need entering.
+    assert result["needs_inputs"] == ["rrsp", "tfsa"]
+    assert result["defaults"] == {"fhsa": {"opened_year": 2026, "first_contribution": "2026-04-01"}}
     stats = {s["key"]: s for s in result["stats"]}
     assert [s["key"] for s in result["stats"]] == [
         "rrsp_left", "tfsa_left", "fhsa_left", "rrsp_deadline"]
-    for key in ("rrsp_left", "tfsa_left", "fhsa_left"):
+    for key in ("rrsp_left", "tfsa_left"):
         assert stats[key]["value"] is None
         assert stats[key]["detail"] == "Enter your room"
         assert stats[key]["tone"] is None
+    assert stats["fhsa_left"]["value"] == 7000  # $8,000 first-year room less $1,000
     assert stats["rrsp_deadline"] == {
         "key": "rrsp_deadline", "label": "RRSP deadline", "unit": "date",
         "value": "2027-03-01", "detail": "For 2026 contributions", "tone": None}
+
+
+def test_summarize_fhsa_needs_input_without_a_contribution_or_year():
+    inputs = {"years": {"2026": {"fhsa": {}}}}
+    flows = [flow("2026-04-01", "fhsa", "out", 500)]
+    result = ty.summarize(2026, RULES_2026, HISTORY, inputs, flows, rules_by_year=RULES_BY_YEAR)
+    assert result["defaults"] == {"fhsa": {"opened_year": None, "first_contribution": None}}
+    assert "fhsa" in result["needs_inputs"]
+
+
+def test_summarize_entered_fhsa_year_wins_over_the_default():
+    inputs = {"fhsa": {"opened_year": 2025}}
+    flows = [flow("2026-04-01", "fhsa", "in", 1000)]
+    result = ty.summarize(2026, RULES_2026, HISTORY, inputs, flows, rules_by_year=RULES_BY_YEAR)
+    fhsa = result["accounts"][2]
+    assert fhsa["room"] == 16000  # $8,000 plus $8,000 carried from 2025
+    assert result["defaults"]["fhsa"]["opened_year"] == 2026
 
 
 def test_summarize_not_open_and_warn_tone():
@@ -484,3 +461,45 @@ def test_summarize_not_open_and_warn_tone():
     assert stats["fhsa_left"]["value"] is None
     assert stats["fhsa_left"]["detail"] == "No FHSA opened"
     assert result["needs_inputs"] == []
+
+
+# --- lifetime contributions --------------------------------------------------
+
+def test_lifetime_totals_all_years_through_the_year_shown():
+    flows = [
+        flow("2012-03-01", "tfsa", "in", 5000),
+        flow("2020-06-01", "tfsa", "out", 1500),
+        flow("2026-02-03", "tfsa", "in", 7000),
+        flow("2025-05-01", "fhsa", "in", 8000),
+        flow("2026-04-01", "fhsa", "in", 8000),
+        flow("2026-08-01", "fhsa", "out", 500),
+        flow("2019-02-10", "rrsp", "in", 4000),
+        flow("2026-11-14", "rrsp", "in", 2000.5),
+        flow("2027-02-10", "rrsp", "in", 3000),  # after Dec 31, 2026: not yet in the total
+    ]
+    rrsp, tfsa, fhsa = ty.lifetime_totals(2026, RULES_2026, flows)
+    assert rrsp == {"kind": "rrsp", "label": "RRSP", "contributed": 6000.5, "withdrawn": 0,
+                    "net": 6000.5, "first_year": 2019, "count": 2, "limit": None, "left": None}
+    assert (tfsa["contributed"], tfsa["withdrawn"], tfsa["net"], tfsa["first_year"]) == (12000, 1500, 10500, 2012)
+    assert tfsa["limit"] is None and tfsa["left"] is None
+    # FHSA withdrawals never give lifetime room back.
+    assert (fhsa["contributed"], fhsa["withdrawn"], fhsa["net"]) == (16000, 500, 15500)
+    assert (fhsa["limit"], fhsa["left"], fhsa["first_year"]) == (40000, 24000, 2025)
+    later = ty.lifetime_totals(2027, RULES_2027, flows)
+    assert later[0]["contributed"] == 9000.5
+
+
+def test_lifetime_totals_empty_and_capped():
+    rows = ty.lifetime_totals(2026, RULES_2026, [])
+    assert [r["kind"] for r in rows] == ["rrsp", "tfsa", "fhsa"]
+    assert all(r["count"] == 0 and r["contributed"] == 0 and r["first_year"] is None for r in rows)
+    assert rows[2]["left"] == 40000
+    over = ty.lifetime_totals(2026, RULES_2026, [flow("2026-01-05", "fhsa", "in", 45000)])
+    assert over[2]["left"] == 0
+
+
+def test_summarize_lifetime_through_date():
+    result = ty.summarize(2025, RULES_2025, HISTORY, {}, [flow("2026-01-05", "tfsa", "in", 100)],
+                          rules_by_year=RULES_BY_YEAR)
+    assert result["lifetime"]["through"] == "2025-12-31"
+    assert result["lifetime"]["rows"][1]["count"] == 0

@@ -139,6 +139,18 @@ def test_css_files_scope_every_selector_under_their_view_namespace():
                     assert selector.startswith(prefix), f"{view}.css: unscoped selector {selector!r}"
 
 
+def test_no_phone_layouts_and_the_page_keeps_a_desktop_minimum():
+    """NOFACE is desktop only: no viewport media query under 640 px, and the
+    page scrolls sideways below that width instead of squeezing."""
+    narrow = []
+    for css in sorted(_ASSETS.glob("*.css")):
+        for width in re.findall(r"@media[^{]*max-width:\s*(\d+)px", _read(css.name)):
+            if int(width) < 640:
+                narrow.append((css.name, int(width)))
+    assert narrow == []
+    assert re.search(r"body\s*\{[^}]*min-width:\s*640px", _read("base.css"))
+
+
 def test_view_scripts_load_nothing_from_the_network():
     """Every view script talks only to the hub's own /api routes."""
     for view in _VIEW_PREFIXES:
@@ -162,8 +174,12 @@ def test_tax_year_view_follows_the_contract_and_the_design_tokens():
     assert "method: 'POST'" in js
     for text in ("Not tax advice.", "limits are announced, not final.", "Enter your room", "Enter room",
                  "Couldn't load your tax room.", "Try again", "transactions counted",
-                 "Also in the Portfolio export", "Your history gives"):
+                 "Your history gives", "Filled in from your first FHSA contribution"):
         assert text in js + _read("shell.html"), text
+    # Registered accounts come from the Portfolio export; the tab no longer
+    # marks Ledger accounts.
+    for text in ("Registered accounts in the Ledger", "journal_accounts", "ledger_accounts"):
+        assert text not in js, text
     for text in (js, css):
         assert not re.search(r"#[0-9a-fA-F]{3,8}\b\s*[;,)]", text)
         assert not re.search(r"\b(?:rgba?|hsla?|oklch)\(", text)
@@ -174,6 +190,16 @@ def test_tax_year_view_follows_the_contract_and_the_design_tokens():
         assert size.strip().startswith("var(--text-"), size
     assert "prefers-reduced-motion" in css
 
+
+def test_tax_year_picks_the_year_from_a_labelled_dropdown():
+    """The Taxes header chooses the year with one labelled <select>, not buttons."""
+    shell = _read("shell.html")
+    js = _read("tax-year.js")
+    assert '<label for="ty-year">Tax year</label><select class="nf-input ty-year-select" id="ty-year">' in shell
+    assert 'class="nf-seg ty-years"' not in shell
+    assert "$('ty-year').addEventListener('change'" in js
+    assert "<option value=" in js
+    assert "button[data-year]" not in js and "data-year=" not in js
 
 def test_budget_js_calls_the_payload_api_not_a_global():
     js = _read("budget.js")

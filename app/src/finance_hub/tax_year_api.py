@@ -3,7 +3,7 @@
 Joins the parameter files (tax_params), the room engine (tax_year), the
 owner's entered opening room (tax_year.json beside the portfolio payload
 cache, never in a workbook) and the year's contributions and withdrawals from
-the Portfolio export and the Journal. The shape is frozen in
+the Portfolio export, which is where registered accounts live. The shape is frozen in
 docs/contracts/tax-year-payload.md.
 """
 from __future__ import annotations
@@ -31,7 +31,9 @@ _ROOM_FIELDS = {
     "tfsa": ("jan1_room",),
     "fhsa": ("participation_room",),
 }
-_SOURCES = ("journal", "portfolio")
+# Older inputs files may still hold this key from when the tab marked Ledger
+# accounts as registered. It is accepted and dropped, so they keep loading.
+_RETIRED_FIELDS = {"journal_accounts"}
 
 
 # ---------------------------------------------------------------- inputs --
@@ -64,7 +66,7 @@ def validate_inputs(body: Any, *, today: date | None = None) -> dict[str, Any]:
     version = body.get("schema_version", SCHEMA_VERSION)
     if version != SCHEMA_VERSION:
         raise ValueError(f"Unsupported inputs schema_version {version!r}")
-    known = {"schema_version", "birth_year", "years", "fhsa", "journal_accounts"}
+    known = {"schema_version", "birth_year", "years", "fhsa"} | _RETIRED_FIELDS
     extra = sorted(set(body) - known)
     if extra:
         raise ValueError(f"Unknown input field: {extra[0]}")
@@ -118,25 +120,6 @@ def validate_inputs(body: Any, *, today: date | None = None) -> dict[str, Any]:
                 fhsa.get("first_qualifying_withdrawal_year"), today=today,
             ),
         }
-
-    marks = body.get("journal_accounts") or {}
-    if not isinstance(marks, dict):
-        raise ValueError("journal_accounts must be an object")
-    clean_marks: dict[str, Any] = {}
-    for name, mark in marks.items():
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError("Account names must be text")
-        if not isinstance(mark, dict):
-            raise ValueError(f"The marking for {name} must be an object")
-        kind = mark.get("kind")
-        source = mark.get("source", "journal")
-        if kind not in tax_year.KINDS:
-            raise ValueError(f"{name}: kind must be rrsp, tfsa or fhsa")
-        if source not in _SOURCES:
-            raise ValueError(f"{name}: source must be journal or portfolio")
-        clean_marks[name.strip()] = {"kind": kind, "source": source}
-    if clean_marks:
-        out["journal_accounts"] = clean_marks
     return out
 
 
@@ -180,7 +163,7 @@ class TaxYearInputsStore:
 def read_portfolio_rows(folder: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
     """Transactions from the activities-export-*.csv files beside the
     Portfolio workbook, as plain dicts. A missing or unreadable export is a
-    warning, never a failure: the Journal may still have the data."""
+    warning, never a failure: the entered room still shows."""
     from portfolio_tracker.io_csv import export_files, read_wealthsimple_csvs
 
     files = export_files(folder)
@@ -189,7 +172,7 @@ def read_portfolio_rows(folder: str | Path) -> tuple[list[dict[str, Any]], list[
     try:
         frame, _warnings, _counts = read_wealthsimple_csvs(files)
     except Exception as exc:  # noqa: BLE001 - a bad export must not break the tab
-        return [], [f"Couldn't read the Portfolio export, so only the Journal was used ({exc})."]
+        return [], [f"Couldn't read the Portfolio export, so no contributions were counted ({exc})."]
     return frame.to_dict("records"), []
 
 
@@ -216,15 +199,11 @@ class TaxYearService:
         self,
         inputs_store: TaxYearInputsStore,
         *,
-        journal_rows: Callable[[], list[dict[str, Any]]],
-        ledger_accounts: Callable[[], dict[str, str]],
         portfolio_rows: Callable[[], tuple[list[dict[str, Any]], list[str]]],
         params_root: str | Path = tax_params.DEFAULT_ROOT,
         today: Callable[[], date] = date.today,
     ):
         self._inputs = inputs_store
-        self._journal_rows = journal_rows
-        self._ledger_accounts = ledger_accounts
         self._portfolio_rows = portfolio_rows
         self._root = Path(params_root)
         self._today = today
@@ -246,33 +225,11 @@ class TaxYearService:
         history = tax_params.load_history(self._root)
         inputs = self._inputs.load()
 
-        try:
-            ledger = self._ledger_accounts()
-        except (FileNotFoundError, KeyError, ValueError) as exc:
-            ledger, journal = {}, []
-            warnings.append(f"Couldn't read the Ledger, so Journal transfers weren't counted ({exc}).")
-        else:
-            try:
-                journal = self._journal_rows()
-            except (FileNotFoundError, ValueError) as exc:
-                journal = []
-                warnings.append(f"Couldn't read the Journal, so its transfers weren't counted ({exc}).")
-
         portfolio, portfolio_warnings = self._portfolio_rows()
         warnings.extend(portfolio_warnings)
 
-        marks = inputs.get("journal_accounts", {})
-        counted_kinds = {
-            name: mark["kind"] for name, mark in marks.items()
-            if mark["source"] == "journal" and name in ledger
-        }
-        balance = {name for name, kind in ledger.items() if kind in ("asset", "liability")}
-        for name in sorted(set(marks) - set(ledger)):
-            warnings.append(f"{name} is marked as {marks[name]['kind'].upper()} but isn't in the Ledger.")
-
-        portfolio_flows, flow_warnings = tax_year.flows_from_portfolio(portfolio)
+        flows, flow_warnings = tax_year.flows_from_portfolio(portfolio)
         warnings.extend(flow_warnings)
-        flows = portfolio_flows + tax_year.flows_from_journal(journal, counted_kinds, balance)
         flows.sort(key=lambda f: (f.date, f.kind, f.source, f.account))
 
         summary = tax_year.summarize(
@@ -287,12 +244,12 @@ class TaxYearService:
             if kind and account not in portfolio_accounts:
                 portfolio_accounts[account] = {"id": account, "kind": kind, "label": account_type}
 
-        latest = [d for d in (_latest_date(journal), _latest_date(portfolio)) if d is not None]
+        latest = _latest_date(portfolio)
         return {
             "year": year,
             "years": years,
             "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "data_date": max(latest).isoformat() if latest else None,
+            "data_date": latest.isoformat() if latest else None,
             "rules": {
                 "year": rules.year,
                 "requested_year": rules.requested_year,
@@ -303,16 +260,10 @@ class TaxYearService:
             },
             "accounts": summary["accounts"],
             "stats": summary["stats"],
+            "lifetime": summary["lifetime"],
             "needs_inputs": summary["needs_inputs"],
+            "defaults": summary["defaults"],
             "inputs": inputs,
-            "ledger_accounts": [
-                {
-                    "name": name,
-                    "kind": marks.get(name, {}).get("kind"),
-                    "source": marks.get(name, {}).get("source"),
-                }
-                for name, kind in ledger.items() if kind == "asset"
-            ],
             "portfolio_accounts": sorted(portfolio_accounts.values(), key=lambda a: a["id"]),
             "warnings": warnings,
             "disclaimer": DISCLAIMER,

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.22 — 2026-12-25
+
+Version 0.1.21 → 0.1.22.
+
+- Taxes: pick the tax year from a dropdown instead of the 2025, 2026 and 2027 buttons
+- Taxes: a new Lifetime contributions panel shows how much you have put into and taken out of each RRSP, TFSA and FHSA in total, and the FHSA against its $40,000 lifetime limit
+- Taxes: contributions and withdrawals now come from the Portfolio export only; the Ledger accounts section is gone from Edit room, and older room files still load
+- Taxes: the FHSA opening year starts at the year of your first FHSA contribution, and you can still change it
+- Updates: NOFACE tells you a newer version is available as soon as it finds one and shows the download's progress; Restart to update appears once the download is done
+- NOFACE is now a desktop app: the phone-width layouts are gone, and narrow windows keep the desktop layout and scroll sideways
+- finance-hub no longer takes `--host`; the hub only answers on 127.0.0.1
+
 ## 0.1.21 — 2026-12-25
 
 Version 0.1.20 → 0.1.21.

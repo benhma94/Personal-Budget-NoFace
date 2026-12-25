@@ -89,12 +89,6 @@
   .view-portfolio .chart-wrap-sm { height: 200px; }
 }
 
-@media (max-width: 600px) {
-  .view-portfolio .risk-grid { grid-template-columns: minmax(0, 1fr); }
-  .view-portfolio .chart-wrap-sm { height: 280px; }
-  .view-portfolio .holdings-controls #account-filter { min-width: 0; width: 100%; }
-  .view-portfolio .holdings-controls > .nf-field { flex: 1 1 140px; }
-}
 /* Summary figures: tighter padding than the shared stat row so the seven
    figures do not leave as much empty space as they fill. */
 .view-portfolio .pf-summary > .nf-stat { padding: var(--space-sm) var(--space-md); }
@@ -109,12 +103,4 @@
   .view-portfolio .pf-summary > .nf-stat:nth-child(-n+3) { grid-column: span 4; }
   .view-portfolio .pf-summary > .nf-stat:nth-child(1), .view-portfolio .pf-summary > .nf-stat:nth-child(4) { border-left: 0; }
   .view-portfolio .pf-summary > .nf-stat:nth-child(n+4) { border-top: var(--rule-hair) solid var(--color-rule); }
-}
-/* Phones: total value across the top, then the other six two by two. */
-@media (max-width: 620px) {
-  .view-portfolio .pf-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .view-portfolio .pf-summary > .nf-stat:nth-child(n) { grid-column: auto; padding: var(--space-xs) var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); border-left: var(--rule-hair) solid var(--color-rule); }
-  .view-portfolio .pf-summary > .nf-stat:nth-child(n):first-child { grid-column: 1 / -1; border-top: 0; border-left: 0; }
-  .view-portfolio .pf-summary > .nf-stat:nth-child(n):nth-child(even) { border-left: 0; }
-  .view-portfolio .pf-summary > .nf-stat:nth-child(n+2) .nf-stat-value { font-size: var(--text-xl); }
 }
