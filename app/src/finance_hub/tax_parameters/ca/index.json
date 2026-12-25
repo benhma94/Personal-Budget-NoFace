@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "jurisdiction": "ca",
+  "current_year": 2026,
+  "years": [
+    2025,
+    2026,
+    2027
+  ],
+  "history": "history.json"
+}

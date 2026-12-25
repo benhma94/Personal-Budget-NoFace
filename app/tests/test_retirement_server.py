@@ -92,7 +92,7 @@ def test_retirement_defaults_endpoint_combines_live_sources(retirement_server):
     assert status == 200
     assert data["defaults"]["starting_portfolio"] == 500_000
     assert data["defaults"]["annual_spending"] == pytest.approx(3650)
-    assert data["defaults"]["nominal_return"] == pytest.approx(0.1383)
+    assert data["defaults"]["nominal_return"] == 0.05
     assert data["defaults"]["annual_volatility"] == pytest.approx(0.12)
     assert data["sources"]["budget_as_of"] == "2026-02-28"
     assert data["sources"]["portfolio_as_of"] == "2026-02-28"

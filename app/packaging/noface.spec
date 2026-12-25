@@ -8,6 +8,7 @@ root = Path.cwd()
 source = root / "src"
 datas = [
     (str(source / "finance_hub" / "assets"), "finance_hub/assets"),
+    (str(source / "finance_hub" / "tax_parameters"), "finance_hub/tax_parameters"),
     (str(source / "budget_dashboard" / "profile.example.json"), "budget_dashboard"),
     (str(source / "portfolio_tracker" / "symbols.example.json"), "portfolio_tracker"),
     (str(root / "examples" / "Personal Budget Template.xlsx"), "examples"),

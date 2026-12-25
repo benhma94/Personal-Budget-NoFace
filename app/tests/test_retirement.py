@@ -77,7 +77,7 @@ def test_defaults_annualize_partial_non_leap_year_by_elapsed_days():
 
     assert result["defaults"]["annual_spending"] == pytest.approx(3650)
     assert result["defaults"]["starting_portfolio"] == 500_000
-    assert result["defaults"]["nominal_return"] == pytest.approx(0.1383)
+    assert result["defaults"]["nominal_return"] == 0.05
     assert result["defaults"]["annual_volatility"] == pytest.approx(0.184)
     assert result["defaults"]["plan_through_age"] == 95
     assert result["defaults"]["income_streams"] == []
@@ -85,7 +85,9 @@ def test_defaults_annualize_partial_non_leap_year_by_elapsed_days():
     assert result["sources"]["elapsed_days"] == 59
     assert result["sources"]["days_in_year"] == 365
     assert result["sources"]["portfolio_stale_days"] == 1.25
-    assert "money-weighted" in result["sources"]["nominal_return_source"]
+    assert result["sources"]["nominal_return_source"] == "long-run planning assumption"
+    assert result["sources"]["portfolio_historical_return"] == pytest.approx(0.1383)
+    assert result["sources"]["portfolio_historical_return_annualized"] is True
     assert result["sources"]["volatility_source"] == "portfolio annualized volatility"
     assert result["tax_exempt_portfolio"] == {
         "tfsa_value": 180_000,
@@ -107,7 +109,8 @@ def test_defaults_annualize_leap_year_and_allow_missing_portfolio():
     assert result["sources"]["elapsed_days"] == 60
     assert result["sources"]["days_in_year"] == 366
     assert result["sources"]["portfolio_as_of"] is None
-    assert result["sources"]["nominal_return_source"] == "illustrative fallback"
+    assert result["sources"]["portfolio_historical_return"] is None
+    assert result["sources"]["portfolio_historical_return_annualized"] is False
     assert result["tax_exempt_portfolio"] == {
         "tfsa_value": None,
         "tfsa_share_of_portfolio": None,
@@ -118,7 +121,7 @@ def test_defaults_annualize_leap_year_and_allow_missing_portfolio():
     }
 
 
-def test_defaults_fall_back_when_since_inception_return_is_not_finite():
+def test_defaults_omit_historical_return_when_not_finite():
     portfolio = {
         "payload": {
             "total_value_cad": 100,
@@ -132,6 +135,26 @@ def test_defaults_fall_back_when_since_inception_return_is_not_finite():
     result = build_retirement_defaults(_budget("2026-02-28", 590), portfolio)
 
     assert result["defaults"]["nominal_return"] == 0.05
+    assert result["sources"]["portfolio_historical_return"] is None
+
+
+def test_defaults_mark_short_history_return_as_not_annualized():
+    portfolio = {
+        "payload": {
+            "total_value_cad": 100,
+            "performance": [{
+                "Horizon": "Since-inception",
+                "Return Basis": "Cumulative",
+                "Portfolio Return": 0.08,
+            }],
+        }
+    }
+
+    result = build_retirement_defaults(_budget("2026-02-28", 590), portfolio)
+
+    assert result["defaults"]["nominal_return"] == 0.05
+    assert result["sources"]["portfolio_historical_return"] == pytest.approx(0.08)
+    assert result["sources"]["portfolio_historical_return_annualized"] is False
 
 
 def test_contribution_defaults_to_trailing_twelve_month_average_savings_rate_times_income():

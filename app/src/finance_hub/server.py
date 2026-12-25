@@ -1,5 +1,5 @@
 """Local HTTP server for the finance hub: serves the shell UI and every
-Budget / Portfolio / Retirement / Journal API route from one process.
+Budget / Portfolio / Retirement / Taxes / Journal API route from one process.
 
 Thin by design, following the pattern proven in journal_entry's original
 server.py: every decision lives in the app objects (JournalApp,
@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from journal_entry.accounts import account_kind, read_ledger_accounts
 from journal_entry.app import JournalApp, RowConflictError
 from journal_entry.csv_import import CsvFormatError
 from journal_entry.xlsx_append import UnknownAccountError, VerificationError, WorkbookLockedError
@@ -45,6 +46,7 @@ from .portfolio_api import (
 )
 from .retirement import build_retirement_defaults, forecast_retirement
 from .settings import app_version, describe_files
+from .tax_year_api import TaxYearInputsStore, TaxYearService, read_portfolio_rows
 
 _ASSET_DIR = Path(__file__).parent / "assets"
 # Budget and Journal both replace the same ZIP package. Serialize the whole
@@ -65,6 +67,7 @@ _ASSETS = {
     "budget.css", "budget.js",
     "budget-plan.css", "budget-plan.js",
     "retirement.css", "retirement.js", "scenarios.js",
+    "tax-year.css", "tax-year.js",
     "portfolio.css", "portfolio.js",
     "journal.css", "journal.js",
     "chart.umd.min.js", "chart-theme.js", "OFL.txt",
@@ -123,6 +126,14 @@ def _parse_date(value: str | None) -> date:
     return date.fromisoformat(value)
 
 
+def _parse_year(value: str | None) -> int | None:
+    if value in (None, ""):
+        return None
+    if not value.isdigit() or len(value) != 4:
+        raise ValueError("year must be four digits")
+    return int(value)
+
+
 def make_handler(
     journal_app: JournalApp,
     budget_cache: BudgetPayloadCache,
@@ -137,6 +148,7 @@ def make_handler(
     updater: Any = None,
     data_settings: Any = None,
     db_path: str | Path | None = None,
+    tax_year_path: str | Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build a request-handler class closing over the hub's app objects.
 
@@ -154,6 +166,17 @@ def make_handler(
         else payload_path.with_name("budget_scenarios.json")
     )
     evaluator = plan_evaluator if plan_evaluator is not None else PlanEvaluator()
+    tax_year_service = TaxYearService(
+        TaxYearInputsStore(
+            tax_year_path if tax_year_path is not None
+            else payload_path.with_name("tax_year.json")
+        ),
+        journal_rows=lambda: budget_cache.transactions(),
+        ledger_accounts=lambda: {
+            name: account_kind(name) for name in read_ledger_accounts(budget_workbook_path)
+        },
+        portfolio_rows=lambda: read_portfolio_rows(Path(portfolio_job.workbook_path).parent),
+    )
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FinanceHub/1"
@@ -467,6 +490,10 @@ def make_handler(
                 self._handle(lambda: list_price_overrides(portfolio_job.workbook_path))
             elif path == "/api/scenarios":
                 self._handle(lambda: {"scenarios": scenario_store.list()})
+            elif path == "/api/tax-year/payload":
+                self._handle(lambda: tax_year_service.payload(
+                    _parse_year(query.get("year", [None])[0])
+                ))
             elif path == "/api/retirement/defaults":
                 self._handle(self._retirement_defaults)
             elif path == "/api/journal/row":
@@ -534,6 +561,8 @@ def make_handler(
                 self._handle(lambda: save_portfolio_import(
                     body["text"], portfolio_job.workbook_path.parent,
                 ))
+            elif path == "/api/tax-year/inputs":
+                self._handle(lambda: tax_year_service.save_inputs(body))
             elif path == "/api/retirement/forecast":
                 self._handle(lambda: self._retirement_forecast(body))
             elif path == "/api/budget-plan/save":

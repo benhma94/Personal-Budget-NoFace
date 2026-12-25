@@ -1,0 +1,124 @@
+{
+  "year": 2026,
+  "years": [2025, 2026, 2027],
+  "generated_at": "2026-12-25T10:00:00-05:00",
+  "data_date": "2026-12-24",
+  "rules": {
+    "year": 2026,
+    "requested_year": 2026,
+    "status": "final",
+    "fallback": false,
+    "note": null,
+    "updated": "2026-12-25"
+  },
+  "accounts": [
+    {
+      "kind": "rrsp",
+      "label": "RRSP",
+      "state": "full",
+      "room": 20000,
+      "room_note": "From your 2025 notice of assessment",
+      "contributed": 11000,
+      "withdrawn": 0,
+      "left": 9000,
+      "rule": "Counts Mar 2, 2026 to Mar 1, 2027",
+      "warning": null,
+      "window": {"start": "2026-03-02", "end": "2027-03-01"},
+      "deadline": "2027-03-01",
+      "next_year_room": null,
+      "check": null,
+      "lifetime": null,
+      "period_end": null,
+      "sources": [
+        {"source": "journal", "account": "RRSP Account", "label": "RRSP Account (Journal)", "contributed": 11000, "withdrawn": 0}
+      ],
+      "flows": [
+        {"date": "2026-11-14", "direction": "in", "amount": 8000, "source": "journal", "account": "RRSP Account", "counts_for": 2026},
+        {"date": "2027-02-10", "direction": "in", "amount": 3000, "source": "journal", "account": "RRSP Account", "counts_for": 2026}
+      ]
+    },
+    {
+      "kind": "tfsa",
+      "label": "TFSA",
+      "state": "full",
+      "room": 15000,
+      "room_note": "From CRA My Account, Jan 1",
+      "contributed": 10000,
+      "withdrawn": 4000,
+      "left": 5000,
+      "rule": "$4,000 withdrawn comes back Jan 1, 2027",
+      "warning": null,
+      "window": {"start": "2026-01-01", "end": "2026-12-31"},
+      "deadline": null,
+      "next_year_room": 16500,
+      "check": {"label": "From your history since 2009", "room": 15000, "differs_by": 0},
+      "lifetime": null,
+      "period_end": null,
+      "sources": [
+        {"source": "journal", "account": "TFSA Account", "label": "TFSA Account (Journal)", "contributed": 10000, "withdrawn": 4000}
+      ],
+      "flows": [
+        {"date": "2026-02-03", "direction": "in", "amount": 10000, "source": "journal", "account": "TFSA Account", "counts_for": 2026},
+        {"date": "2026-09-18", "direction": "out", "amount": 4000, "source": "journal", "account": "TFSA Account", "counts_for": 2026}
+      ]
+    },
+    {
+      "kind": "fhsa",
+      "label": "FHSA",
+      "state": "full",
+      "room": 13000,
+      "room_note": "$8,000 plus $5,000 carried forward",
+      "contributed": 13000,
+      "withdrawn": 0,
+      "left": 0,
+      "rule": "Lifetime $16,000 of $40,000 used",
+      "warning": null,
+      "window": {"start": "2026-01-01", "end": "2026-12-31"},
+      "deadline": null,
+      "next_year_room": null,
+      "check": null,
+      "lifetime": {"limit": 40000, "used": 16000, "left": 24000},
+      "period_end": "2040-12-31",
+      "sources": [
+        {"source": "journal", "account": "FHSA Account", "label": "FHSA Account (Journal)", "contributed": 13000, "withdrawn": 0}
+      ],
+      "flows": [
+        {"date": "2026-04-01", "direction": "in", "amount": 13000, "source": "journal", "account": "FHSA Account", "counts_for": 2026}
+      ]
+    }
+  ],
+  "stats": [
+    {"key": "rrsp_left", "label": "RRSP room left", "unit": "dollars", "value": 9000, "detail": "of $20,000 for 2026", "tone": null},
+    {"key": "tfsa_left", "label": "TFSA room left", "unit": "dollars", "value": 5000, "detail": "$4,000 comes back Jan 1", "tone": null},
+    {"key": "fhsa_left", "label": "FHSA room left", "unit": "dollars", "value": 0, "detail": "$24,000 lifetime left", "tone": null},
+    {"key": "rrsp_deadline", "label": "RRSP deadline", "unit": "date", "value": "2027-03-01", "detail": "For 2026 contributions", "tone": null}
+  ],
+  "needs_inputs": [],
+  "inputs": {
+    "schema_version": 1,
+    "birth_year": 1990,
+    "years": {
+      "2026": {
+        "rrsp": {"deduction_limit": 20000, "unused_contributions": 0},
+        "tfsa": {"jan1_room": 15000},
+        "fhsa": {"participation_room": 13000}
+      }
+    },
+    "fhsa": {"opened_year": 2025, "first_qualifying_withdrawal_year": null},
+    "journal_accounts": {
+      "RRSP Account": {"kind": "rrsp", "source": "journal"},
+      "TFSA Account": {"kind": "tfsa", "source": "journal"},
+      "FHSA Account": {"kind": "fhsa", "source": "journal"}
+    }
+  },
+  "ledger_accounts": [
+    {"name": "Primary Checking", "kind": null, "source": null},
+    {"name": "Savings Account", "kind": null, "source": null},
+    {"name": "RRSP Account", "kind": "rrsp", "source": "journal"},
+    {"name": "TFSA Account", "kind": "tfsa", "source": "journal"},
+    {"name": "FHSA Account", "kind": "fhsa", "source": "journal"}
+  ],
+  "portfolio_accounts": [],
+  "warnings": [],
+  "disclaimer": "Estimates from what you entered and your transactions. Your notice of assessment and CRA My Account show your official room. Not tax advice."
+}

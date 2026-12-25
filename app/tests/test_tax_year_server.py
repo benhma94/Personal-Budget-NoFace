@@ -1,0 +1,202 @@
+"""Taxes tab routes: payload shape, stored inputs and local-only access."""
+from __future__ import annotations
+
+import json
+import shutil
+import urllib.request
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from finance_hub.budget_api import BudgetPayloadCache
+from finance_hub.idle_monitor import IdleMonitor
+from finance_hub.portfolio_api import PortfolioRefreshJob
+from finance_hub.server import make_handler
+from finance_hub.tax_year_api import TaxYearInputsStore, TaxYearService, validate_inputs
+
+from .http_server_fixture import request_json, serve
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+FIXTURE = Path(__file__).parent / "fixtures" / "tax_year_payload.json"
+
+
+@pytest.fixture
+def hub(tmp_path):
+    workbook = tmp_path / "Personal Budget.xlsx"
+    shutil.copy2(EXAMPLES / "Personal Budget Template.xlsx", workbook)
+    shutil.copy2(EXAMPLES / "tax_year.json", tmp_path / "tax_year.json")
+    payload_path = tmp_path / "portfolio_payload.json"
+    handler = make_handler(
+        object(), BudgetPayloadCache(workbook),
+        PortfolioRefreshJob(tmp_path / "Portfolio.xlsx", payload_path),
+        payload_path, IdleMonitor(timeout_seconds=60), workbook,
+    )
+    with serve(handler) as base_url:
+        yield base_url, tmp_path, workbook
+
+
+def _account(payload, kind):
+    return next(a for a in payload["accounts"] if a["kind"] == kind)
+
+
+def test_payload_has_the_contract_shape(hub):
+    base_url, _, _ = hub
+    status, payload = request_json(base_url, "GET", "/api/tax-year/payload?year=2026")
+    assert status == 200
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert set(payload) == set(fixture)
+    assert [a["kind"] for a in payload["accounts"]] == ["rrsp", "tfsa", "fhsa"]
+    for got, want in zip(payload["accounts"], fixture["accounts"]):
+        assert list(got) == list(want)
+    assert [s["key"] for s in payload["stats"]] == [s["key"] for s in fixture["stats"]]
+    assert set(payload["rules"]) == set(fixture["rules"])
+    assert payload["years"] == [2025, 2026, 2027]
+
+
+def test_example_data_gives_the_expected_room(hub):
+    base_url, _, _ = hub
+    _, payload = request_json(base_url, "GET", "/api/tax-year/payload?year=2026")
+    rrsp, tfsa, fhsa = (_account(payload, k) for k in ("rrsp", "tfsa", "fhsa"))
+    # Feb 15 RRSP $1,500 counts for 2025; Nov 14 $2,000 counts for 2026.
+    assert (rrsp["room"], rrsp["contributed"], rrsp["left"]) == (12000, 2000, 10000)
+    assert (tfsa["room"], tfsa["contributed"], tfsa["withdrawn"], tfsa["left"]) == (9500, 3000, 500, 6500)
+    assert tfsa["next_year_room"] == 6500 + 7500 + 500
+    assert (fhsa["room"], fhsa["contributed"], fhsa["left"]) == (8000, 2000, 6000)
+    assert payload["data_date"] == "2026-11-14"
+    assert payload["needs_inputs"] == []
+    assert {a["name"]: a["kind"] for a in payload["ledger_accounts"]}["TFSA Account"] == "tfsa"
+
+    _, prior = request_json(base_url, "GET", "/api/tax-year/payload?year=2025")
+    assert _account(prior, "rrsp")["contributed"] == 1500
+    assert _account(prior, "rrsp")["state"] == "needs_input"
+
+
+def test_a_year_without_a_file_falls_back_and_says_so(hub):
+    base_url, _, _ = hub
+    _, payload = request_json(base_url, "GET", "/api/tax-year/payload?year=2028")
+    assert payload["rules"]["fallback"] is True
+    assert payload["rules"]["year"] == 2027
+    assert "2028" in payload["rules"]["note"]
+
+
+def test_bad_year_is_refused(hub):
+    base_url, _, _ = hub
+    status, body = request_json(base_url, "GET", "/api/tax-year/payload?year=abc")
+    assert status == 400 and "year" in body["error"]
+
+
+def test_inputs_are_saved_beside_the_data_not_in_the_workbook(hub):
+    base_url, tmp_path, workbook = hub
+    before = workbook.read_bytes()
+    body = {
+        "schema_version": 1,
+        "years": {"2026": {"rrsp": {"deduction_limit": 25000}}},
+        "journal_accounts": {"RRSP Account": {"kind": "rrsp", "source": "journal"}},
+    }
+    status, saved = request_json(base_url, "POST", "/api/tax-year/inputs", body)
+    assert status == 200
+    assert saved["inputs"]["years"]["2026"]["rrsp"]["deduction_limit"] == 25000
+    stored = json.loads((tmp_path / "tax_year.json").read_text(encoding="utf-8"))
+    assert stored == saved["inputs"]
+    assert workbook.read_bytes() == before
+    _, payload = request_json(base_url, "GET", "/api/tax-year/payload?year=2026")
+    assert _account(payload, "rrsp")["room"] == 25000
+    # The TFSA is no longer marked, so its Journal rows are not counted.
+    assert _account(payload, "tfsa")["contributed"] == 0
+
+
+@pytest.mark.parametrize("body, words", [
+    ({"years": {"2026": {"rrsp": {"deduction_limit": -1}}}}, "negative"),
+    ({"years": {"26": {}}}, "four digits"),
+    ({"years": {"2026": {"resp": {}}}}, "kind"),
+    ({"journal_accounts": {"X": {"kind": "rdsp"}}}, "kind"),
+    ({"journal_accounts": {"X": {"kind": "tfsa", "source": "bank"}}}, "source"),
+    ({"schema_version": 2}, "schema_version"),
+    ({"surprise": 1}, "Unknown"),
+])
+def test_bad_inputs_are_refused_and_nothing_is_written(hub, body, words):
+    base_url, tmp_path, _ = hub
+    before = (tmp_path / "tax_year.json").read_bytes()
+    status, error = request_json(base_url, "POST", "/api/tax-year/inputs", body)
+    assert status == 400 and words in error["error"]
+    assert (tmp_path / "tax_year.json").read_bytes() == before
+
+
+def test_requests_from_another_host_are_refused(hub):
+    base_url, tmp_path, _ = hub
+    before = (tmp_path / "tax_year.json").read_bytes()
+    port = base_url.rsplit(":", 1)[1]
+    get = urllib.request.Request(base_url + "/api/tax-year/payload",
+                                 headers={"Host": f"evil.example:{port}"})
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(get)
+    assert exc.value.code == 403
+    post = urllib.request.Request(
+        base_url + "/api/tax-year/inputs", data=b"{}", method="POST",
+        headers={"Origin": "http://evil.example", "Content-Type": "application/json"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(post)
+    assert exc.value.code == 403
+    assert (tmp_path / "tax_year.json").read_bytes() == before
+
+
+def test_missing_inputs_file_means_every_room_needs_input(tmp_path):
+    service = TaxYearService(
+        TaxYearInputsStore(tmp_path / "tax_year.json"),
+        journal_rows=lambda: [],
+        ledger_accounts=lambda: {},
+        portfolio_rows=lambda: ([], []),
+        today=lambda: date(2026, 12, 25),
+    )
+    payload = service.payload()
+    assert payload["year"] == 2026
+    assert payload["needs_inputs"] == ["rrsp", "tfsa"]
+    assert _account(payload, "fhsa")["state"] == "not_open"
+    assert payload["data_date"] is None
+
+
+def test_portfolio_and_journal_count_each_account_once(tmp_path):
+    store = TaxYearInputsStore(tmp_path / "tax_year.json")
+    store.save({
+        "years": {"2026": {"tfsa": {"jan1_room": 20000}}},
+        "journal_accounts": {
+            "Broker TFSA": {"kind": "tfsa", "source": "portfolio"},
+            "Bank TFSA": {"kind": "tfsa", "source": "journal"},
+        },
+    })
+    journal = [
+        {"date": "2026-03-01", "debit": "Broker TFSA", "credit": "Checking", "amount": 5000, "note": ""},
+        {"date": "2026-04-01", "debit": "Bank TFSA", "credit": "Checking", "amount": 1000, "note": ""},
+    ]
+    portfolio = [{
+        "date": "2026-03-02", "account": "TFSA|acct1", "type": "CONTRIB",
+        "cash_native": 5000.0, "currency": "CAD", "external_flow_native": 5000.0,
+    }]
+    service = TaxYearService(
+        store,
+        journal_rows=lambda: journal,
+        ledger_accounts=lambda: {"Checking": "asset", "Broker TFSA": "asset", "Bank TFSA": "asset"},
+        portfolio_rows=lambda: (portfolio, []),
+        today=lambda: date(2026, 12, 25),
+    )
+    payload = service.payload(2026)
+    tfsa = _account(payload, "tfsa")
+    assert tfsa["contributed"] == 6000
+    assert tfsa["left"] == 14000
+    assert payload["portfolio_accounts"] == [{"id": "TFSA|acct1", "kind": "tfsa", "label": "TFSA"}]
+
+
+def test_a_marked_account_missing_from_the_ledger_is_a_warning(tmp_path):
+    store = TaxYearInputsStore(tmp_path / "tax_year.json")
+    store.save({"journal_accounts": {"Old TFSA": {"kind": "tfsa", "source": "journal"}}})
+    service = TaxYearService(
+        store, journal_rows=lambda: [], ledger_accounts=lambda: {},
+        portfolio_rows=lambda: ([], []), today=lambda: date(2026, 12, 25),
+    )
+    assert any("Old TFSA" in w for w in service.payload(2026)["warnings"])
+
+
+def test_validate_inputs_drops_empty_entries():
+    assert validate_inputs({"years": {"2026": {"rrsp": {"deduction_limit": None}}}}) == {"schema_version": 1}

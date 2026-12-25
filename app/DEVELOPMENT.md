@@ -75,9 +75,9 @@ workbook with the cached current Portfolio value. It projects conservative,
 base, and optimistic fixed-return paths in today's CAD, with editable growth,
 inflation, retirement-income, and effective withdrawal-tax assumptions. These
 inputs are remembered in the browser until **Reset to live data** is pressed.
-Expected nominal growth defaults to the annualized money-weighted
-since-inception return shown on the Portfolio tab, with 5% used only when that
-portfolio history is unavailable.
+Expected nominal growth defaults to 5%, a long-run planning assumption. The
+money-weighted since-inception return from the Portfolio tab is shown beside it
+for reference only.
 An informational source tile shows the current TFSA value plus the cost base
 of the non-registered account, both as a dollar total and as a share of the
 portfolio. It does not change the forecast's effective tax-rate input.
@@ -87,10 +87,35 @@ projected to grow without withdrawals or additional contributions; the
 The projection is illustrative and does not model market sequence risk or
 account-specific tax and withdrawal rules.
 
+The Taxes tab (`finance_hub/tax_year_api.py`, engine in `tax_year.py`) shows
+RRSP, TFSA and FHSA room for a tax year. `GET /api/tax-year/payload?year=`
+returns the shape in `docs/contracts/tax-year-payload.md`; `POST
+/api/tax-year/inputs` saves the room you enter to `tax_year.json` beside the
+portfolio payload, never in a workbook. Contributions come from the
+`activities-export-*.csv` files beside the Portfolio workbook and from Journal
+transfers into Ledger accounts you mark as RRSP, TFSA or FHSA; an account
+marked "Also in the Portfolio export" is counted from the export only.
+
+Every limit comes from the tax-parameter files in
+`src/finance_hub/tax_parameters/ca/` (schema: `docs/contracts/tax-parameters.md`),
+a copy of `data/tax-parameters/ca/` in the website repo (benhma94.github.io).
+Update the rules each year:
+
+1. November, when CRA posts next year's limits: add `<next year>.json` with
+   `"status": "announced"` in the website repo, add the year to `index.json`,
+   and extend `history.json`. Every value names its source.
+2. January: change that file's status to `"final"` once CRA's figures are out.
+3. Copy the files into NoFace and check them:
+   `uv run --frozen python scripts/sync_tax_params.py --site <path to benhma94.github.io>`
+   (`--check` only reports whether the copy is current), then run the tests.
+4. Name the rules year in the release notes.
+
+A year with no file falls back to the nearest year, and the tab says so.
+
 For development, or to launch without `NoFace.lnk`, `uv run --frozen finance-hub` still works:
 
 ```powershell
-$env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\uv\project-envs\personal-budget"
+$env:UV_PROJECT_ENVIRONMENT = "C:\venvs\personal-budget"
 uv run --frozen finance-hub
 uv run --frozen finance-hub --workbook "data/Personal Budget.xlsx" --portfolio-workbook data/portfolio.xlsx --port 8765
 ```
@@ -114,11 +139,11 @@ The hub works offline: Chart.js 4.4.1 (`chart.umd.min.js`) and IBM Plex Sans
 
 ```powershell
 uv python install
-$env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\uv\project-envs\personal-budget"
+$env:UV_PROJECT_ENVIRONMENT = "C:\venvs\personal-budget"
 uv sync --extra dev
 ```
 
-The project pins Python in `.python-version` and requires a uv-managed interpreter. Its virtual environment is kept in local AppData instead of the project folder, so every computer gets its own machine-local environment. `NoFace.lnk` does not use this environment (it runs the runtime built by `setup.ps1`). When running `uv` manually in a new PowerShell session, set the variable as shown above first. Run commands through `uv run`; activating the environment is optional.
+The project pins Python in `.python-version` and requires a uv-managed interpreter. Its virtual environment is kept on local disk in `C:\venvs\personal-budget` instead of the project folder, so every computer gets its own machine-local environment. `NoFace.lnk` does not use this environment (it runs the runtime built by `setup.ps1`). When running `uv` manually in a new PowerShell session, set the variable as shown above first. Run commands through `uv run`; activating the environment is optional.
 
 ### Setup and multiple computers
 
@@ -318,7 +343,7 @@ Treynor ratio, and Jensen's alpha.
 ## Tests
 
 ```powershell
-$env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\uv\project-envs\personal-budget"
+$env:UV_PROJECT_ENVIRONMENT = "C:\venvs\personal-budget"
 uv run --frozen pytest
 ```
 
@@ -374,7 +399,7 @@ for scripting or debugging the payload the hub serves — and writes that same
 payload as JSON instead of opening a browser:
 
 ```powershell
-$env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\uv\project-envs\personal-budget"
+$env:UV_PROJECT_ENVIRONMENT = "C:\venvs\personal-budget"
 uv run --frozen budget-dashboard
 uv run --frozen budget-dashboard --workbook "data/Personal Budget.xlsx" --output budget_dashboard.json
 ```

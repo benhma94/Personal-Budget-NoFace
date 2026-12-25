@@ -2,7 +2,8 @@
 per-view CSS/JS that used to live in three separate Python HTML-template
 modules — budget_dashboard/html.py, portfolio_tracker/io_html.py, and
 journal_entry/html.py — all deleted now that the hub serves one page with
-four tabs instead of three standalone dashboards.
+six tabs (Report, Budget, Portfolio, Retirement, Taxes, Journal) instead of
+three standalone dashboards.
 """
 from __future__ import annotations
 
@@ -15,8 +16,10 @@ _VIEW_PREFIXES = {
     "budget-plan": ".view-budget-plan",
     "portfolio": ".view-portfolio",
     "retirement": ".view-retirement",
+    "tax-year": ".view-tax-year",
     "journal": ".view-journal",
 }
+_NAV_ORDER = ["budget", "budget-plan", "portfolio", "retirement", "tax-year", "journal"]
 
 
 def _read(name: str) -> str:
@@ -30,6 +33,7 @@ def test_every_declared_asset_file_exists():
         "budget-plan.css", "budget-plan.js",
         "portfolio.css", "portfolio.js",
         "retirement.css", "retirement.js", "scenarios.js",
+        "tax-year.css", "tax-year.js",
         "journal.css", "journal.js",
         "chart.umd.min.js", "OFL.txt",
         "plex-sans-400.woff2", "plex-sans-500.woff2", "plex-sans-600.woff2",
@@ -49,18 +53,45 @@ def test_shell_loads_nothing_from_the_network():
     assert not re.search(r"""(?:src|href)=["']?(?:https?:)?//""", shell)
 
 
-def test_shell_wires_up_the_five_top_level_views():
+def test_shell_wires_up_the_six_top_level_views():
     shell = _read("shell.html")
-    for view in ("budget", "budget-plan", "portfolio", "retirement", "journal"):
+    for view in _NAV_ORDER:
         assert f'data-view="{view}"' in shell
         assert f'id="view-{view}"' in shell
+    assert re.search(r'<section id="view-tax-year" class="hub-view view-tax-year">', shell)
+    assert '<button data-view="tax-year">Taxes</button>' in shell
 
 
 def test_top_level_nav_uses_the_expected_order():
     shell = _read("shell.html")
     nav = re.search(r'<nav class="hub-nav"[^>]*>(.*?)</nav>', shell, re.DOTALL).group(1)
     order = re.findall(r'data-view="([\w-]+)"', nav)
-    assert order == ["budget", "budget-plan", "portfolio", "retirement", "journal"]
+    assert order == _NAV_ORDER
+
+
+def test_hub_routes_all_six_views_in_nav_order():
+    js = _read("hub.js")
+    views = re.search(r"const VIEWS = \[(.*?)\];", js).group(1)
+    assert re.findall(r"'([\w-]+)'", views) == _NAV_ORDER
+    assert "window.HubTaxYear.init()" in js
+
+
+def test_server_serves_every_view_asset():
+    from finance_hub import server
+
+    for name in ("tax-year.css", "tax-year.js"):
+        assert name in server._ASSETS, name
+    for view in _VIEW_PREFIXES:
+        assert f"{view}.css" in server._ASSETS and f"{view}.js" in server._ASSETS, view
+
+
+def test_shell_loads_the_taxes_assets_before_the_hub_script():
+    shell = _read("shell.html")
+    stylesheets = re.findall(r'<link rel="stylesheet" href="/assets/([\w.-]+)">', shell)
+    assert "tax-year.css" in stylesheets
+    assert stylesheets.index("retirement.css") < stylesheets.index("tax-year.css") < stylesheets.index("journal.css")
+    scripts = re.findall(r'<script src="/assets/([\w.-]+)"></script>', shell)
+    assert scripts.index("tax-year.js") < scripts.index("hub.js")
 
 
 def test_budget_plan_view_has_year_switch_and_action_buttons():
@@ -106,6 +137,42 @@ def test_css_files_scope_every_selector_under_their_view_namespace():
                 selector = selector.strip()
                 if selector:
                     assert selector.startswith(prefix), f"{view}.css: unscoped selector {selector!r}"
+
+
+def test_view_scripts_load_nothing_from_the_network():
+    """Every view script talks only to the hub's own /api routes."""
+    for view in _VIEW_PREFIXES:
+        for name in (f"{view}.js", f"{view}.css"):
+            text = _read(name)
+            assert not re.search(r"""(?:https?:)?//[\w.-]+\.[a-z]{2,}/""", text.replace("http://www.w3.org/2000/svg", "")), name
+    js = _read("tax-year.js")
+    assert not re.search(r"\bimport\s*\(|XMLHttpRequest|new WebSocket|EventSource", js)
+    for url in re.findall(r"fetch\(\s*([^,)]+)", js):
+        assert url.strip().startswith(("'/api/", "url")), url
+    assert "'/api/tax-year/payload'" in js
+    assert "'/api/tax-year/inputs'" in js
+
+
+def test_tax_year_view_follows_the_contract_and_the_design_tokens():
+    js = _read("tax-year.js")
+    css = _read("tax-year.css")
+    assert "window.HubTaxYear" in js and "init" in js
+    assert "'noface.taxYear'" in js
+    assert "schema_version = 1" in js
+    assert "method: 'POST'" in js
+    for text in ("Not tax advice.", "limits are announced, not final.", "Enter your room", "Enter room",
+                 "Couldn't load your tax room.", "Try again", "transactions counted",
+                 "Also in the Portfolio export", "Your history gives"):
+        assert text in js + _read("shell.html"), text
+    for text in (js, css):
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b\s*[;,)]", text)
+        assert not re.search(r"\b(?:rgba?|hsla?|oklch)\(", text)
+        assert "font-family" not in text
+    assert not re.search(r"""\sstyle\s*=\s*["']""", js)
+    # No text under 12px: every font size comes from the --text-* scale.
+    for size in re.findall(r"font-size:\s*([^;}]+)", css):
+        assert size.strip().startswith("var(--text-"), size
+    assert "prefers-reduced-motion" in css
 
 
 def test_budget_js_calls_the_payload_api_not_a_global():
@@ -535,7 +602,7 @@ def test_theme_reads_the_role_tokens_directly():
                   "--blue", "--gold", "--red", "--surface", "--surface2", "--border", "--green"):
         assert not re.search(rf"(?<![\w-]){alias}(?![\w-])\s*:", theme), alias
         for name in ("theme.css", "budget.css", "budget-plan.css", "portfolio.css",
-                     "retirement.css", "journal.css", "shell.html"):
+                     "retirement.css", "tax-year.css", "journal.css", "shell.html"):
             assert f"var({alias})" not in _read(name), (alias, name)
 
 

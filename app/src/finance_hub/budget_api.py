@@ -44,6 +44,13 @@ class BudgetPayloadCache:
             assert self._payload is not None
             return self._payload
 
+    def transactions(self) -> list[dict[str, Any]]:
+        """Every Journal row the Report reads, oldest first (a copy)."""
+        with self._lock:
+            self._refresh_if_needed()
+            assert self._transactions is not None
+            return [dict(row) for row in self._transactions]
+
     def query_transactions(
         self,
         *,

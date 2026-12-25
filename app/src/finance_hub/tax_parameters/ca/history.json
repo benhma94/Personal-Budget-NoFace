@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "jurisdiction": "ca",
+  "updated": "2026-12-25",
+  "sources": {
+    "cra-limits": {
+      "title": "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and the YAMPE",
+      "url": "https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html",
+      "retrieved": "2026-12-25"
+    }
+  },
+  "series": {
+    "ca.tfsa.annual_limit": {
+      "label": "TFSA annual limit",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "source": "cra-limits",
+      "values": {
+        "2009": 5000,
+        "2010": 5000,
+        "2011": 5000,
+        "2012": 5000,
+        "2013": 5500,
+        "2014": 5500,
+        "2015": 10000,
+        "2016": 5500,
+        "2017": 5500,
+        "2018": 5500,
+        "2019": 6000,
+        "2020": 6000,
+        "2021": 6000,
+        "2022": 6000,
+        "2023": 6500,
+        "2024": 7000,
+        "2025": 7000,
+        "2026": 7000,
+        "2027": 7500
+      }
+    },
+    "ca.rrsp.dollar_limit": {
+      "label": "RRSP dollar limit",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "source": "cra-limits",
+      "values": {
+        "2009": 21000,
+        "2010": 22000,
+        "2011": 22450,
+        "2012": 22970,
+        "2013": 23820,
+        "2014": 24270,
+        "2015": 24930,
+        "2016": 25370,
+        "2017": 26010,
+        "2018": 26230,
+        "2019": 26500,
+        "2020": 27230,
+        "2021": 27830,
+        "2022": 29210,
+        "2023": 30780,
+        "2024": 31560,
+        "2025": 32490,
+        "2026": 33810,
+        "2027": 35390
+      }
+    }
+  }
+}

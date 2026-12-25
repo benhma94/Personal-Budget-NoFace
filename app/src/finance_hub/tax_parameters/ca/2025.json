@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "jurisdiction": "ca",
+  "year": 2025,
+  "status": "final",
+  "updated": "2026-12-25",
+  "sources": {
+    "cra-limits": {
+      "title": "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and the YAMPE",
+      "url": "https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html",
+      "retrieved": "2026-12-25"
+    },
+    "cra-tfsa-room": {
+      "title": "Calculate your TFSA contribution room",
+      "url": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/tax-free-savings-account/contributing/calculate-room.html",
+      "retrieved": "2026-12-25",
+      "note": "The page shows room starting the year a person turns 18 in its examples but does not state the age rule itself; the age of 18 is cited from knowledge (definition of TFSA dollar limit in ITA 207.01(1))."
+    },
+    "cra-fhsa": {
+      "title": "Definitions for FHSAs",
+      "url": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account/definitions.html",
+      "retrieved": "2026-12-25"
+    },
+    "ita-146-1": {
+      "title": "Income Tax Act, subsection 146(1), definition of RRSP deduction limit",
+      "url": "https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-146.html",
+      "retrieved": "2026-12-25"
+    },
+    "ita-146-5": {
+      "title": "Income Tax Act, subsection 146(5), premiums paid within 60 days after the year",
+      "url": "https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-146.html",
+      "retrieved": "2026-12-25"
+    },
+    "ita-204-1": {
+      "title": "Income Tax Act, subsection 204.1(2.1), tax on RRSP cumulative excess amount",
+      "url": "https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-204.1.html",
+      "retrieved": "2026-12-25",
+      "note": "The 1% monthly tax was read on this page. The $2,000 cushion is in the definition of cumulative excess amount in subsection 204.2(1.1), which is not on this page; that amount is cited from knowledge and was not opened."
+    },
+    "ita-207-02": {
+      "title": "Income Tax Act, section 207.02, tax payable on excess TFSA amount",
+      "url": "https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-207.02.html",
+      "retrieved": "2026-12-25"
+    },
+    "ita-207-021": {
+      "title": "Income Tax Act, section 207.021, tax payable on excess FHSA amount",
+      "url": "https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-207.021.html",
+      "retrieved": null,
+      "note": "Cited from knowledge; the page could not be opened (the site refused automated reading)."
+    }
+  },
+  "parameters": {
+    "ca.rrsp.dollar_limit": {
+      "label": "RRSP dollar limit",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 32490,
+      "source": "cra-limits"
+    },
+    "ca.rrsp.earned_income_rate": {
+      "label": "RRSP share of prior-year earned income",
+      "unit": "rate",
+      "jurisdiction": "ca",
+      "value": 0.18,
+      "source": "ita-146-1"
+    },
+    "ca.rrsp.window_days_next_year": {
+      "label": "Days after year end that RRSP contributions still count",
+      "unit": "days",
+      "jurisdiction": "ca",
+      "value": 60,
+      "source": "ita-146-5"
+    },
+    "ca.rrsp.excess_cushion": {
+      "label": "RRSP excess with no penalty tax",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 2000,
+      "source": "ita-204-1"
+    },
+    "ca.rrsp.excess_monthly_tax_rate": {
+      "label": "Monthly tax on RRSP excess above the cushion",
+      "unit": "rate",
+      "jurisdiction": "ca",
+      "value": 0.01,
+      "source": "ita-204-1"
+    },
+    "ca.tfsa.annual_limit": {
+      "label": "TFSA annual limit",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 7000,
+      "source": "cra-limits"
+    },
+    "ca.tfsa.min_age": {
+      "label": "Age when TFSA room starts",
+      "unit": "age",
+      "jurisdiction": "ca",
+      "value": 18,
+      "source": "cra-tfsa-room"
+    },
+    "ca.tfsa.excess_monthly_tax_rate": {
+      "label": "Monthly tax on TFSA excess",
+      "unit": "rate",
+      "jurisdiction": "ca",
+      "value": 0.01,
+      "source": "ita-207-02"
+    },
+    "ca.fhsa.annual_limit": {
+      "label": "FHSA annual limit",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 8000,
+      "source": "cra-fhsa"
+    },
+    "ca.fhsa.lifetime_limit": {
+      "label": "FHSA lifetime limit",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 40000,
+      "source": "cra-fhsa"
+    },
+    "ca.fhsa.carryforward_cap": {
+      "label": "FHSA carry-forward cap",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 8000,
+      "source": "cra-fhsa"
+    },
+    "ca.fhsa.max_years": {
+      "label": "FHSA maximum participation period",
+      "unit": "years",
+      "jurisdiction": "ca",
+      "value": 15,
+      "source": "cra-fhsa"
+    },
+    "ca.fhsa.max_age": {
+      "label": "Age that ends the FHSA participation period",
+      "unit": "age",
+      "jurisdiction": "ca",
+      "value": 71,
+      "source": "cra-fhsa"
+    },
+    "ca.fhsa.excess_monthly_tax_rate": {
+      "label": "Monthly tax on FHSA excess",
+      "unit": "rate",
+      "jurisdiction": "ca",
+      "value": 0.01,
+      "source": "ita-207-021"
+    }
+  }
+}
