@@ -478,7 +478,7 @@ window.HubRetirement = (() => {
         messages.push('Using your edited portfolio and spending. Live values are shown above.');
       }
       if (differs(current.nominal_return, live.defaults.nominal_return, .00005)) {
-        messages.push('Growth rate is your own value. Clear it to use the portfolio default.');
+        messages.push(`Growth rate is your own value. Enter ${percent(live.defaults.nominal_return)} to go back to the default.`);
       }
       if (differs(current.annual_volatility, live.defaults.annual_volatility, .00005)) {
         messages.push('Volatility is your own value. Clear it to use the portfolio default.');
@@ -663,9 +663,12 @@ window.HubRetirement = (() => {
     $('rt-annualization-note').textContent = `${source.elapsed_days} of ${source.days_in_year} calendar days`;
     $('rt-start-date').min = defaults.retirement_start_date;
     $('rt-birth-date').max = defaults.retirement_start_date;
-    $('rt-growth-source').textContent = source.nominal_return_source.startsWith('portfolio')
-      ? `Expected growth defaults to ${percent(defaults.nominal_return)}, matching the Portfolio since-inception annualized money-weighted return.`
-      : `Since-inception portfolio growth is unavailable, so expected growth defaults to ${percent(defaults.nominal_return)}.`;
+    const historicalReturn = source.portfolio_historical_return;
+    $('rt-growth-source').textContent =
+      `Expected growth defaults to ${percent(defaults.nominal_return)}, a long-run planning assumption.`
+      + (historicalReturn == null ? ''
+        : ` For reference, your portfolio's since-inception money-weighted return is ${percent(historicalReturn)} `
+          + (source.portfolio_historical_return_annualized ? 'a year.' : 'in total (under a year of history).'));
     $('rt-volatility-source').textContent = source.volatility_source.startsWith('portfolio')
       ? `Volatility defaults to ${percent(defaults.annual_volatility)} from Portfolio risk data.`
       : `Portfolio volatility is unavailable, so volatility defaults to ${percent(defaults.annual_volatility)}.`;

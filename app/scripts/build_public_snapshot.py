@@ -23,6 +23,7 @@ PUBLIC_FILES = {
     "app/data/.gitkeep",
     "app/examples/Personal Budget Template.xlsx",
     "app/examples/Portfolio Template.xlsx",
+    "app/examples/tax_year.json",
 }
 PUBLIC_DIRS = {".github", "app/packaging", "app/scripts", "app/src", "app/tests"}
 # Needs the private repo's PUBLIC_REPO_TOKEN secret, so it would only fail publicly.

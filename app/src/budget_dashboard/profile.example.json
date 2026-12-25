@@ -7,7 +7,8 @@
   "category_aliases": {"Groceries": "Food", "Electricity": "Utilities"},
   "asset_accounts": [
     "Cash", "Primary Checking", "Secondary Checking", "Savings Account",
-    "Investment Account", "Brokerage Cash", "Employer ESPP", "Transit Card"
+    "Investment Account", "Brokerage Cash", "Employer ESPP", "Transit Card",
+    "RRSP Account", "TFSA Account", "FHSA Account"
   ],
   "liability_accounts": ["Credit Card", "Rewards Card", "Loan", "Other Payable"],
   "month_close": {

@@ -79,8 +79,8 @@ def build_retirement_defaults(
     portfolio_payload = portfolio_document.get("payload") if portfolio_document else None
     starting_portfolio = None
     portfolio_as_of = None
-    nominal_return = DEFAULT_NOMINAL_RETURN
-    nominal_return_source = "illustrative fallback"
+    historical_return = None
+    historical_return_annualized = False
     annual_volatility = DEFAULT_VOLATILITY
     volatility_source = "illustrative fallback"
     tax_exempt_portfolio = {
@@ -126,15 +126,14 @@ def build_retirement_defaults(
         for row in portfolio_payload.get("performance", []):
             if str(row.get("Horizon", "")).casefold() != "since-inception":
                 continue
-            historical_return = row.get("Portfolio Return")
+            raw_return = row.get("Portfolio Return")
             if (
-                isinstance(historical_return, (int, float))
-                and not isinstance(historical_return, bool)
-                and math.isfinite(historical_return)
-                and historical_return - SCENARIO_SPREAD > -1
+                isinstance(raw_return, (int, float))
+                and not isinstance(raw_return, bool)
+                and math.isfinite(raw_return)
             ):
-                nominal_return = float(historical_return)
-                nominal_return_source = "portfolio since-inception annualized money-weighted return"
+                historical_return = float(raw_return)
+                historical_return_annualized = row.get("Return Basis") == "Annualized"
             break
         risk_volatility = portfolio_payload.get("risk", {}).get("Annualized Volatility")
         if (
@@ -180,7 +179,7 @@ def build_retirement_defaults(
             "starting_portfolio": starting_portfolio,
             "annual_spending": annualized_spending,
             "annual_retirement_income": DEFAULT_RETIREMENT_INCOME,
-            "nominal_return": nominal_return,
+            "nominal_return": DEFAULT_NOMINAL_RETURN,
             "inflation_rate": DEFAULT_INFLATION_RATE,
             "effective_tax_rate": DEFAULT_EFFECTIVE_TAX_RATE,
             "retirement_start_date": portfolio_as_of or date.today().isoformat(),
@@ -209,7 +208,9 @@ def build_retirement_defaults(
                 portfolio_document.get("generated_at") if portfolio_document else None
             ),
             "portfolio_stale_days": portfolio_stale_days,
-            "nominal_return_source": nominal_return_source,
+            "nominal_return_source": "long-run planning assumption",
+            "portfolio_historical_return": historical_return,
+            "portfolio_historical_return_annualized": historical_return_annualized,
             "volatility_source": volatility_source,
             "annualized_income": annualized_income,
             "average_savings_rate": average_savings_rate,

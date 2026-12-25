@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.21 — 2026-12-25
+
+Version 0.1.20 → 0.1.21.
+
+- Taxes: a new tab, between Retirement and Journal, shows how much RRSP, TFSA and FHSA room you have used and have left for 2025, 2026 or 2027
+- Taxes: enter the room CRA shows you once a year; contributions and withdrawals are counted from the Portfolio export and from Journal transfers into accounts you mark
+- Taxes: RRSP contributions in the first 60 days of a year count for the year before, TFSA withdrawals come back the next January 1, and FHSA room carries forward up to $8,000
+- Taxes: you are warned when a contribution goes over your room
+- Taxes: this release carries the 2025 and 2026 limits and the announced 2027 limits (RRSP $35,390, TFSA $7,500)
+- Example data: the example workbook now includes RRSP, TFSA and FHSA accounts
+
 ## 0.1.20 — 2026-12-24
 
 Version 0.1.19 → 0.1.20.

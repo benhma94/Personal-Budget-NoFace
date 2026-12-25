@@ -1,10 +1,11 @@
-/* Top-level hub shell: switches between the Budget-plan / Budget / Portfolio /
- * Retirement / Journal views. Each data view is loaded when it is shown so a
- * Journal post or Portfolio refresh is reflected when the user returns.
+/* Top-level hub shell: switches between the Report (budget) / Budget
+ * (budget-plan) / Portfolio / Retirement / Taxes (tax-year) / Journal views.
+ * Each data view is loaded when it is shown so a Journal post or Portfolio
+ * refresh is reflected when the user returns.
  */
 (() => {
   const NAV = document.getElementById('hub-nav');
-  const VIEWS = ['budget-plan', 'budget', 'portfolio', 'retirement', 'journal'];
+  const VIEWS = ['budget', 'budget-plan', 'portfolio', 'retirement', 'tax-year', 'journal'];
   const HEARTBEAT_INTERVAL_MS = 15000;
   let activeView = null;
 
@@ -29,6 +30,7 @@
     else if (view === 'budget-plan') window.HubBudgetPlan.init();
     else if (view === 'portfolio') window.HubPortfolio.init();
     else if (view === 'retirement') window.HubRetirement.init();
+    else if (view === 'tax-year') window.HubTaxYear.init();
   }
 
   function canLeaveBudgetPlan(nextView) {
