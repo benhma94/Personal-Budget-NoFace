@@ -2,9 +2,11 @@
 
 The launcher builds an :class:`UpdateService` around Velopack and hands it to the
 hub, which exposes it at ``/api/update``. The service checks GitHub Releases when
-NOFACE starts and again once a day while it stays open, downloads a newer
-version in the background, and reports it so the hub can offer "Restart to
-update". A downloaded update also installs when NOFACE closes normally.
+NOFACE starts and again once a day while it stays open. A newer version is
+reported as soon as it is found, with its download progress, so the hub can
+say it is coming while the package (about 80 MB) downloads in the background;
+once downloaded, the hub offers "Restart to update". A downloaded update also
+installs when NOFACE closes normally.
 
 The check only asks the public release feed which version is newest: nothing
 from the workbooks or the journal is sent. Every failure (not installed,
@@ -62,7 +64,9 @@ class UpdateService:
         self._log = log
         self._lock = threading.Lock()
         self._manager: Any = None
-        self._update: Any = None
+        self._found: Any = None  # newest release found; may still be downloading
+        self._update: Any = None  # the same release once fully downloaded
+        self._progress: int | None = None
         self._state = IDLE
         self._error: str | None = None
         self._checked_at: str | None = None
@@ -81,15 +85,26 @@ class UpdateService:
                 "current_version": self._current_version,
                 "available_version": available,
                 "release_url": f"{self._repository}/releases/tag/v{available}" if available else None,
+                "progress": self._progress,
                 "checked_at": self._checked_at,
                 "error": self._error,
                 "restarting": self._restart_requested,
             }
 
     def _available_version(self) -> str | None:
-        if self._update is None:
+        if self._found is None:
             return None
-        return str(self._update.TargetFullRelease.Version)
+        return str(self._found.TargetFullRelease.Version)
+
+    def _on_progress(self, *args: Any) -> None:
+        """Velopack's download callback, given the percent done; never raises."""
+        try:
+            value = max(0, min(100, int(args[0])))
+        except (IndexError, TypeError, ValueError):
+            return
+        with self._lock:
+            if self._state == DOWNLOADING:
+                self._progress = value
 
     # --------------------------------------------------------------- checks --
     def start(self) -> None:
@@ -130,13 +145,16 @@ class UpdateService:
                 self._finish(CURRENT)
                 return
             with self._lock:
-                self._state = DOWNLOADING
-            manager.download_updates(update)
+                self._found, self._state, self._progress = update, DOWNLOADING, 0
+            manager.download_updates(update, progress_callback=self._on_progress)
             with self._lock:
-                self._update = update
+                self._update, self._progress = update, 100
             self._finish(READY)
             self._log(f"NOFACE {update.TargetFullRelease.Version} downloaded; restart to install.")
         except Exception as error:  # noqa: BLE001 - updates must never stop the hub
+            with self._lock:
+                if self._update is None:  # a failed download is not offered
+                    self._found, self._progress = None, None
             self._finish(ERROR, str(error) or type(error).__name__)
             self._log(f"Update check skipped: {error}")
 

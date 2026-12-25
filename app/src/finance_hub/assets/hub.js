@@ -73,8 +73,9 @@
   });
 
   // ------------------------------------------------------------ updates --
-  // The installed app checks GitHub Releases at start and once a day; a
-  // downloaded update is offered here and installs on restart or on close.
+  // The installed app checks GitHub Releases at start and once a day. A newer
+  // version is announced here as soon as it is found, with its download
+  // progress, and once downloaded it installs on restart or on close.
   // Dev runs report {enabled: false} and show none of this.
   const UPDATE_POLL_MS = 10 * 60 * 1000;
   const UPDATE_BUSY_POLL_MS = 2000;
@@ -91,6 +92,12 @@
   const stateLabel = document.getElementById('hub-update-state');
   let updatePoll = null;
   let restarting = false;
+  let bannerKey = null;  // what "Later" hides: '<version>' or '<version>:downloading'
+
+  function progressText(status) {
+    const percent = Number(status.progress);
+    return Number.isFinite(percent) && percent > 0 ? ` (${Math.round(percent)}%)` : '';
+  }
 
   function checkedTime(iso) {
     if (!iso) return '';
@@ -102,7 +109,9 @@
     const checked = checkedTime(status.checked_at);
     switch (status.state) {
       case 'checking': return 'Checking for updates…';
-      case 'downloading': return 'Downloading an update…';
+      case 'downloading': return status.available_version
+        ? `Downloading NOFACE ${status.available_version}${progressText(status)}…`
+        : 'Downloading an update…';
       case 'ready': return `NOFACE ${status.available_version} is ready to install`;
       case 'current': return checked ? `Up to date, checked at ${checked}` : 'Up to date';
       case 'error': return "Couldn't check for updates. Check your connection and try again.";
@@ -114,7 +123,8 @@
     // The Settings panel (settings.js) mirrors the same status.
     document.dispatchEvent(new CustomEvent('noface:update', {detail: {status, text: status ? stateText(status) : ''}}));
     if (!status || !status.enabled) return;
-    const busy = status.state === 'checking' || status.state === 'downloading';
+    // 'idle' means the first check hasn't started yet: look again soon.
+    const busy = ['idle', 'checking', 'downloading'].includes(status.state);
     foot.hidden = false;
     versionLabel.textContent = status.current_version ? `NOFACE ${status.current_version}` : 'NOFACE';
     stateLabel.textContent = stateText(status);
@@ -122,14 +132,25 @@
     checkButton.hidden = status.state === 'ready';
     checkButton.disabled = busy || restarting;
     checkButton.setAttribute('aria-busy', busy ? 'true' : 'false');
-    if (status.state === 'ready' && !restarting) {
-      updateTitle.textContent = `NOFACE ${status.available_version} is ready.`;
-      updateDetail.textContent = 'It installs when you close NOFACE, or restart now to update.';
+    const offered = status.available_version
+      && (status.state === 'ready' || status.state === 'downloading');
+    if (offered && !restarting) {
+      const ready = status.state === 'ready';
+      updateTitle.textContent = ready
+        ? `NOFACE ${status.available_version} is ready.`
+        : `NOFACE ${status.available_version} is available.`;
+      updateDetail.textContent = ready
+        ? 'It installs when you close NOFACE, or restart now to update.'
+        : `Downloading it now${progressText(status)}. Keep NOFACE open until it's ready.`;
+      restartButton.hidden = !ready;
       if (status.release_url && /^https:\/\//.test(status.release_url)) {
         notesLink.href = status.release_url;
         notesLink.hidden = false;
       }
-      banner.hidden = sessionStorage.getItem(LATER_KEY) === status.available_version;
+      bannerKey = ready ? status.available_version : `${status.available_version}:downloading`;
+      banner.hidden = sessionStorage.getItem(LATER_KEY) === bannerKey;
+    } else if (!restarting) {
+      banner.hidden = true;
     }
     clearTimeout(updatePoll);
     updatePoll = setTimeout(loadUpdate, busy ? UPDATE_BUSY_POLL_MS : UPDATE_POLL_MS);
@@ -153,8 +174,7 @@
   window.HubUpdates = {check: checkForUpdates, load: loadUpdate};
 
   laterButton.addEventListener('click', () => {
-    const version = (updateTitle.textContent.match(/NOFACE (\S+) is ready/) || [])[1];
-    if (version) sessionStorage.setItem(LATER_KEY, version);
+    if (bannerKey) sessionStorage.setItem(LATER_KEY, bannerKey);
     banner.hidden = true;
   });
 

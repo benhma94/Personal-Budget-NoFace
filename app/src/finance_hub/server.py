@@ -20,7 +20,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from journal_entry.accounts import account_kind, read_ledger_accounts
 from journal_entry.app import JournalApp, RowConflictError
 from journal_entry.csv_import import CsvFormatError
 from journal_entry.xlsx_append import UnknownAccountError, VerificationError, WorkbookLockedError
@@ -171,10 +170,6 @@ def make_handler(
             tax_year_path if tax_year_path is not None
             else payload_path.with_name("tax_year.json")
         ),
-        journal_rows=lambda: budget_cache.transactions(),
-        ledger_accounts=lambda: {
-            name: account_kind(name) for name in read_ledger_accounts(budget_workbook_path)
-        },
         portfolio_rows=lambda: read_portfolio_rows(Path(portfolio_job.workbook_path).parent),
     )
 

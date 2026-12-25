@@ -18,7 +18,7 @@ window.HubTaxYear = (() => {
   let year = null;        // the year chosen (drawn or being loaded)
   let years = null;       // payload.years from the last good load
   let sequence = 0;       // ignores late answers to superseded loads
-  let form = null;        // {draft, invalid, ledger, saving} while the form is open
+  let form = null;        // {draft, invalid, saving} while the form is open
 
   // ------------------------------------------------------------ formats --
   function esc(value) {
@@ -110,8 +110,10 @@ window.HubTaxYear = (() => {
     if (!skeleton) {
       $('ty-stats').setAttribute('aria-busy', 'true');
       $('ty-room').setAttribute('aria-busy', 'true');
+      $('ty-lifetime').setAttribute('aria-busy', 'true');
       return;
     }
+    $('ty-lifetime').hidden = true;
     $('ty-empty').hidden = true;
     $('ty-disclaimer').hidden = true;
     $('ty-stats').hidden = false;
@@ -125,8 +127,10 @@ window.HubTaxYear = (() => {
   function showError(message) {
     $('ty-stats').removeAttribute('aria-busy');
     $('ty-room').removeAttribute('aria-busy');
+    $('ty-lifetime').removeAttribute('aria-busy');
     $('ty-stats').hidden = true;
     $('ty-room').hidden = true;
+    $('ty-lifetime').hidden = true;
     $('ty-empty').hidden = true;
     $('ty-disclaimer').hidden = true;
     $('ty-error').hidden = false;
@@ -143,6 +147,7 @@ window.HubTaxYear = (() => {
     years = data.years;
     $('ty-stats').removeAttribute('aria-busy');
     $('ty-room').removeAttribute('aria-busy');
+    $('ty-lifetime').removeAttribute('aria-busy');
     $('ty-error').hidden = true;
     $('ty-edit').disabled = false;
     drawYears();
@@ -159,6 +164,7 @@ window.HubTaxYear = (() => {
       drawStats(data.stats || []);
       drawRoom(data);
     }
+    drawLifetime(data.lifetime, empty);
     $('ty-disclaimer').textContent = data.disclaimer || '';
     $('ty-disclaimer').hidden = !data.disclaimer;
     if (form) drawForm();
@@ -168,8 +174,9 @@ window.HubTaxYear = (() => {
     const group = $('ty-years');
     const list = years || [];
     group.hidden = list.length < 2;
-    group.innerHTML = list.map(value =>
-      `<button type="button" data-year="${esc(value)}" aria-pressed="${value === year}"${value === year ? ' class="active"' : ''}>${esc(value)}</button>`
+    // One option per year that has a parameter file, in the payload's order.
+    $('ty-year').innerHTML = list.map(value =>
+      `<option value="${esc(value)}"${value === year ? ' selected' : ''}>${esc(value)}</option>`
     ).join('');
   }
 
@@ -237,11 +244,11 @@ window.HubTaxYear = (() => {
     const rule = stateRule(account);
     return `<tr data-kind="${esc(account.kind)}" data-state="${esc(account.state)}">
       <th scope="row">${esc(account.label || KIND_LABELS[account.kind] || account.kind)}</th>
-      <td class="num" data-label="Room this year">${room}</td>
-      <td class="num" data-label="Contributed"><span class="ty-figure">${esc(money(account.contributed))}</span></td>
-      <td class="num" data-label="Withdrawn"><span class="ty-figure">${esc(withdrawn)}</span></td>
-      <td class="num${over ? ' is-over' : ''}" data-label="Left">${left}</td>
-      <td class="ty-rule" data-label="Rule applied">${warning}${rule ? `<span>${esc(rule)}</span>` : ''}</td>
+      <td class="num">${room}</td>
+      <td class="num"><span class="ty-figure">${esc(money(account.contributed))}</span></td>
+      <td class="num"><span class="ty-figure">${esc(withdrawn)}</span></td>
+      <td class="num${over ? ' is-over' : ''}">${left}</td>
+      <td class="ty-rule">${warning}${rule ? `<span>${esc(rule)}</span>` : ''}</td>
     </tr>`;
   }
 
@@ -285,6 +292,53 @@ window.HubTaxYear = (() => {
       <div class="ty-flows-list">${accounts.map(flowsBlock).join('')}</div>
       ${warnings.length ? `<ul class="ty-warnings" aria-label="Data warnings">${warnings.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : ''}`;
     document.querySelectorAll('#ty-room-body details').forEach(node => { if (open.has(node.dataset.kind)) node.open = true; });
+  }
+
+  // ----------------------------------------------------------- lifetime --
+  // All-time totals per account through Dec 31 of the year shown, from the
+  // same transactions as the room table. Only the FHSA has a lifetime limit.
+  function lifetimeRow(row) {
+    const name = row.label || KIND_LABELS[row.kind] || row.kind;
+    const since = row.first_year != null ? `<span class="ty-cell-note ty-life-since">Since ${esc(row.first_year)}</span>` : '';
+    const withdrawn = Number(row.withdrawn) === 0 ? 'None' : money(row.withdrawn);
+    let limit;
+    if (row.limit == null) {
+      limit = '<span class="ty-figure ty-life-none">No lifetime limit</span>';
+    } else {
+      limit = `<span class="ty-figure">${esc(money(row.limit))}</span><span class="ty-cell-note">${esc(money(row.left))} left</span>`;
+    }
+    return `<tr data-kind="${esc(row.kind)}">
+      <th scope="row">${esc(name)}${since}</th>
+      <td class="num"><span class="ty-figure">${esc(money(row.contributed))}</span></td>
+      <td class="num"><span class="ty-figure">${esc(withdrawn)}</span></td>
+      <td class="num"><span class="ty-figure">${esc(money(row.net))}</span></td>
+      <td class="num">${limit}</td>
+    </tr>`;
+  }
+
+  function drawLifetime(lifetime, empty) {
+    const panel = $('ty-lifetime');
+    const rows = (lifetime && lifetime.rows) || [];
+    if (!rows.length || (empty && rows.every(row => !row.count))) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    $('ty-lifetime-note').textContent = `All years, through ${isoDate(lifetime.through)}. Withdrawals don't add back RRSP or FHSA room.`;
+    $('ty-lifetime-body').innerHTML = rows.every(row => !row.count)
+      ? '<p class="ty-flows-none">No contributions to an RRSP, TFSA or FHSA found yet.</p>'
+      : `<div class="nf-table-wrap ty-life-wrap">
+        <table class="nf-table ty-life-table">
+          <thead><tr>
+            <th scope="col">Account</th>
+            <th scope="col" class="num">Contributed</th>
+            <th scope="col" class="num">Withdrawn</th>
+            <th scope="col" class="num">Net in</th>
+            <th scope="col" class="num">Lifetime limit</th>
+          </tr></thead>
+          <tbody>${rows.map(lifetimeRow).join('')}</tbody>
+        </table>
+      </div>`;
   }
 
   // --------------------------------------------------------------- form --
@@ -340,11 +394,11 @@ window.HubTaxYear = (() => {
 
   function yearPath(field) { return ['years', String(year), field.kind, field.key]; }
 
-  function displayValue(path, type) {
+  function displayValue(path, type, fallback) {
     const raw = form.invalid[path.join('.')];
     if (raw != null) return raw;
     const value = getPath(form.draft, path);
-    if (value == null) return '';
+    if (value == null) return fallback == null ? '' : String(fallback);
     return type === 'money' ? MONEY_INPUT.format(Number(value)) : String(value);
   }
 
@@ -366,8 +420,8 @@ window.HubTaxYear = (() => {
     return {value};
   }
 
-  function fieldHtml({id, path, type, label, help}) {
-    const value = displayValue(path, type);
+  function fieldHtml({id, path, type, label, help, fallback}) {
+    const value = displayValue(path, type, fallback);
     const invalid = form.invalid[path.join('.')] != null;
     const error = invalid ? parseEntry(form.invalid[path.join('.')], type).error : '';
     return `<div class="nf-field ty-field">
@@ -379,17 +433,15 @@ window.HubTaxYear = (() => {
     </div>`;
   }
 
-  function accountRow(account, index) {
-    const marked = form.draft.journal_accounts && form.draft.journal_accounts[account.name];
-    const kind = marked ? marked.kind : '';
-    const portfolio = Boolean(marked && marked.source === 'portfolio');
-    const options = [['', 'None'], ['rrsp', 'RRSP'], ['tfsa', 'TFSA'], ['fhsa', 'FHSA']]
-      .map(([value, text]) => `<option value="${value}"${value === kind ? ' selected' : ''}>${text}</option>`).join('');
-    return `<tr data-account-index="${index}">
-      <th scope="row">${esc(account.name)}</th>
-      <td data-label="Kind"><select class="nf-input ty-kind" id="ty-kind-${index}" aria-label="Kind for ${esc(account.name)}">${options}</select></td>
-      <td data-label="Portfolio"><label class="ty-check"><input type="checkbox" class="ty-portfolio" id="ty-portfolio-${index}"${portfolio ? ' checked' : ''}${kind ? '' : ' disabled'}> Also in the Portfolio export</label></td>
-    </tr>`;
+  // The FHSA opening year starts out as the year of the first FHSA
+  // contribution in the Portfolio export (payload.defaults); typing a year
+  // replaces it, and clearing the box goes back to it.
+  function withDefault(field) {
+    if (field.id !== 'ty-in-fhsa-open') return field;
+    const fhsa = (payload.defaults && payload.defaults.fhsa) || {};
+    if (fhsa.opened_year == null) return field;
+    return {...field, fallback: fhsa.opened_year,
+      help: `Filled in from your first FHSA contribution, on ${isoDate(fhsa.first_contribution)}. Change it if your FHSA opened in an earlier year.`};
   }
 
   function drawForm() {
@@ -398,14 +450,7 @@ window.HubTaxYear = (() => {
       id: `ty-in-${field.kind}-${field.key.replace(/_/g, '-')}`, path: yearPath(field), type: 'money',
       label: field.label, help: field.help(year),
     })).join('');
-    const lifeFields = LIFE_FIELDS.map(field => fieldHtml(field)).join('');
-    const ledger = form.ledger;
-    const accounts = ledger.length
-      ? `<div class="nf-table-wrap"><table class="nf-table ty-accounts-table">
-          <thead><tr><th scope="col">Ledger account</th><th scope="col">Kind</th><th scope="col">Portfolio export</th></tr></thead>
-          <tbody>${ledger.map(accountRow).join('')}</tbody>
-        </table></div>`
-      : '<p class="ty-field-help">No Ledger asset accounts yet. Add them under Journal → Accounts.</p>';
+    const lifeFields = LIFE_FIELDS.map(field => fieldHtml(withDefault(field))).join('');
     element.innerHTML = `
       <div class="nf-panel-head">
         <div>
@@ -421,11 +466,6 @@ window.HubTaxYear = (() => {
         <legend class="ty-group-title">For every year</legend>
         <div class="ty-fields">${lifeFields}</div>
       </fieldset>
-      <fieldset class="ty-group">
-        <legend class="ty-group-title">Registered accounts in the Ledger</legend>
-        <p class="ty-field-help ty-group-note">Mark the Journal accounts that are an RRSP, TFSA or FHSA. Tick the box when the same account is in the Portfolio export, so its Journal transfers are not counted twice.</p>
-        ${accounts}
-      </fieldset>
       <div class="ty-form-actions">
         <button type="submit" class="nf-btn nf-btn--primary" id="ty-save">Save</button>
         <button type="button" class="nf-btn" id="ty-cancel">Cancel</button>
@@ -438,7 +478,7 @@ window.HubTaxYear = (() => {
     if (!form) {
       const draft = clone(payload.inputs);
       draft.schema_version = 1;
-      form = {draft, invalid: {}, ledger: clone(payload.ledger_accounts || []), saving: false};
+      form = {draft, invalid: {}, saving: false};
       drawForm();
     }
     const element = $('ty-form');
@@ -480,20 +520,7 @@ window.HubTaxYear = (() => {
       error.hidden = true;
       if (parsed.empty) deletePath(form.draft, path);
       else setPath(form.draft, path, parsed.value);
-      return;
     }
-    const row = input.closest('tr[data-account-index]');
-    if (!row) return;
-    const account = form.ledger[Number(row.dataset.accountIndex)];
-    const kind = row.querySelector('.ty-kind').value;
-    const box = row.querySelector('.ty-portfolio');
-    box.disabled = !kind;
-    if (!kind) {
-      deletePath(form.draft, ['journal_accounts', account.name]);
-      return;
-    }
-    if (!form.draft.journal_accounts) form.draft.journal_accounts = {};
-    form.draft.journal_accounts[account.name] = {kind, source: box.checked ? 'portfolio' : 'journal'};
   }
 
   function setSaving(saving) {
@@ -552,10 +579,9 @@ window.HubTaxYear = (() => {
   // ------------------------------------------------------------- wiring --
   function wire() {
     wired = true;
-    $('ty-years').addEventListener('click', event => {
-      const button = event.target.closest('button[data-year]');
-      if (!button) return;
-      const chosen = Number(button.dataset.year);
+    $('ty-year').addEventListener('change', event => {
+      const chosen = Number(event.target.value);
+      if (!Number.isFinite(chosen)) return;
       localStorage.setItem(YEAR_KEY, String(chosen));
       if (chosen === year && payload && payload.year === chosen) return;
       load(chosen);

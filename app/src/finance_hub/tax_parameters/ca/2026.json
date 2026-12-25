@@ -47,6 +47,36 @@
       "url": "https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-207.021.html",
       "retrieved": null,
       "note": "Cited from knowledge; the page could not be opened (the site refused automated reading)."
+    },
+    "cra-rates-2026": {
+      "title": "Canadian income tax rates for individuals (2026 tax year page)",
+      "url": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html",
+      "retrieved": null,
+      "note": "Carried over from the textbook's earlier single tax-parameter file; not reopened in this move."
+    },
+    "t4127-2026": {
+      "title": "T4127 Payroll Deductions Formulas, edition effective January 1, 2026",
+      "url": "https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/payroll-deductions-t4127-payroll-deductions-formulas/t4127-jan-122nd-edition-effective-january-1-2026/t4127-jan-payroll-deductions-formulas-computer-programs.html",
+      "retrieved": null,
+      "note": "Carried over from the textbook's earlier single tax-parameter file; not reopened in this move."
+    },
+    "fin-auto-2026": {
+      "title": "Government announces the 2026 automobile deduction limits and expense benefit rates for businesses",
+      "url": "https://www.canada.ca/en/department-finance/news/2026/01/government-announces-the-2026-automobile-deduction-limits-and-expense-benefit-rates-for-businesses.html",
+      "retrieved": null,
+      "note": "Carried over from the textbook's earlier single tax-parameter file; not reopened in this move."
+    },
+    "esdc-oas-gis-2026q1": {
+      "title": "OAS and GIS statistics, January to March 2026",
+      "url": "https://www.canada.ca/en/employment-social-development/programs/pensions/pension/statistics/2026-quarterly-january-march.html",
+      "retrieved": null,
+      "note": "Carried over from the textbook's earlier single tax-parameter file; not reopened in this move."
+    },
+    "oas-recovery": {
+      "title": "Old Age Security pension recovery tax",
+      "url": "https://www.canada.ca/en/services/benefits/publicpensions/old-age-security/recovery-tax.html",
+      "retrieved": null,
+      "note": "Carried over from the textbook's earlier single tax-parameter file; not reopened in this move."
     }
   },
   "parameters": {
@@ -147,6 +177,128 @@
       "jurisdiction": "ca",
       "value": 0.01,
       "source": "ita-207-021"
+    },
+    "ca-on.personal.combined_brackets": {
+      "label": "Combined federal and Ontario personal marginal rates",
+      "unit": "brackets",
+      "jurisdiction": "ca-on",
+      "value": [
+        {
+          "from": 0,
+          "rate": 0.1905
+        },
+        {
+          "from": 53891,
+          "rate": 0.2315
+        },
+        {
+          "from": 58523,
+          "rate": 0.2965
+        },
+        {
+          "from": 94901.37,
+          "rate": 0.3148
+        },
+        {
+          "from": 107785,
+          "rate": 0.33892
+        },
+        {
+          "from": 111809.62,
+          "rate": 0.379096
+        },
+        {
+          "from": 117045,
+          "rate": 0.434096
+        },
+        {
+          "from": 150000,
+          "rate": 0.449696
+        },
+        {
+          "from": 181440,
+          "rate": 0.479696
+        },
+        {
+          "from": 220000,
+          "rate": 0.495296
+        },
+        {
+          "from": 258482,
+          "rate": 0.535296
+        }
+      ],
+      "source": "cra-rates-2026",
+      "see_also": [
+        "t4127-2026"
+      ],
+      "note": "Derived; no official page publishes a combined schedule. Federal brackets plus Ontario brackets, tax before personal credits. The Ontario surtax (20% and 36% of Ontario tax over the surtax thresholds) is tested on Ontario tax after the Ontario basic personal amount credit, as on form ON428, which sets the two surtax breakpoints. 2025 uses the CRA's blended federal lowest rate of 14.5%. Ignores the Ontario Health Premium, the Ontario tax reduction and the federal BPA phase-down."
+    },
+    "ca.auto.cca_ceiling": {
+      "label": "CCA ceiling for Class 10.1 passenger vehicles (before sales tax)",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 39000,
+      "source": "fin-auto-2026"
+    },
+    "ca.auto.interest_limit_monthly": {
+      "label": "Deductible interest on automobile loans, per month",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 350,
+      "source": "fin-auto-2026"
+    },
+    "ca.auto.lease_limit_monthly": {
+      "label": "Deductible leasing costs, per month (before sales tax)",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 1100,
+      "source": "fin-auto-2026"
+    },
+    "ca.auto.zev_ceiling": {
+      "label": "CCA ceiling for Class 54 zero-emission passenger vehicles (before sales tax)",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 61000,
+      "source": "fin-auto-2026"
+    },
+    "ca.cpp.yampe": {
+      "label": "CPP year's additional maximum pensionable earnings (YAMPE)",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 85000,
+      "source": "cra-limits"
+    },
+    "ca.cpp.ympe": {
+      "label": "CPP year's maximum pensionable earnings (YMPE)",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 74600,
+      "source": "cra-limits"
+    },
+    "ca.gis.cutoff_couple_oas": {
+      "label": "GIS income cut-off, couple where the spouse receives a full OAS pension (combined income)",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 29712,
+      "source": "esdc-oas-gis-2026q1",
+      "note": "January to March 2026 quarter; ESDC publishes cut-offs quarterly."
+    },
+    "ca.gis.cutoff_single": {
+      "label": "GIS income cut-off, single person who receives an OAS pension",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 22488,
+      "source": "esdc-oas-gis-2026q1",
+      "note": "January to March 2026 quarter; ESDC publishes cut-offs quarterly."
+    },
+    "ca.oas.recovery_threshold": {
+      "label": "OAS recovery tax (clawback) threshold, by income year",
+      "unit": "dollars",
+      "jurisdiction": "ca",
+      "value": 95323,
+      "source": "oas-recovery",
+      "note": "Income year 2026; recovery period July 2027 to June 2028."
     }
   }
 }

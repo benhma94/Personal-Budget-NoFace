@@ -102,6 +102,3 @@
 .view-journal .batch-toggle svg { transform: rotate(180deg); }
 .view-journal .batch-toggle[aria-expanded="true"] svg { transform: rotate(270deg); }
 
-@media (max-width: 620px) {
-  .view-journal .rv-filters #rv-search, .view-journal .rv-filters .nf-input, .view-journal .jn-note-input { width: 100%; }
-}

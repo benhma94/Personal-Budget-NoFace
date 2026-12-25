@@ -64,7 +64,7 @@ NOFACE has six tabs along the top of the window:
 - **Taxes** — how much RRSP, TFSA and FHSA room you have used and have left
   for a tax year. Enter the room CRA shows you once a year (your notice of
   assessment and CRA My Account), and NOFACE counts your contributions and
-  withdrawals from the Portfolio export and the Journal. It warns you before
+  withdrawals from the Portfolio export. It warns you before
   you go over a limit. The yearly limits come from a file that ships with each
   release. These are estimates, not tax advice.
 - **Budget and Retirement together** — as you edit a budget line, the Budget

@@ -50,7 +50,7 @@ window.HubScenarios = (() => {
     const target = Math.round(data.target_success * 100);
     $('rt-scenarios-ready-head').textContent = `Ready at ${target}%`;
     const base = data.baseline;
-    const baseRow = `<tr class="rt-scenario-base"><th scope="row">Current plan</th><td class="num" data-label="Savings / yr">—</td><td class="num" data-label="Plan success">${pct(base.success_probability)}</td><td class="num" data-label="Ready at ${target}%">${monthYear(base.ready_date)}</td></tr>`;
+    const baseRow = `<tr class="rt-scenario-base"><th scope="row">Current plan</th><td class="num">—</td><td class="num">${pct(base.success_probability)}</td><td class="num">${monthYear(base.ready_date)}</td></tr>`;
     if (!data.scenarios.length) {
       $('rt-scenario-body').innerHTML = baseRow +
         '<tr><td colspan="4" class="empty">No saved scenarios yet. Edit the Budget tab, then choose Save as scenario.</td></tr>';
@@ -66,9 +66,9 @@ window.HubScenarios = (() => {
       const savings = row.changes.annual_savings_change;
       const carry = row.carry_into_retirement ? '' : '<span class="nf-note rt-scenario-tag">pre-retirement only</span>';
       return `<tr><th scope="row">${name}${row.year ? ` <span class="nf-note">${row.year}</span>` : ''}${carry}<span class="rt-scenario-actions">${actions}</span></th>` +
-        `<td class="num" data-label="Savings / yr">${signedSpan(SIGNED_MONEY.format(savings), savings)}</td>` +
-        `<td class="num" data-label="Plan success">${pct(row.result.success_probability)}${successDelta(row.delta.success_probability)}</td>` +
-        `<td class="num" data-label="Ready at ${target}%">${monthYear(row.result.ready_date)}${readyDelta(row.delta.ready_months)}</td></tr>`;
+        `<td class="num">${signedSpan(SIGNED_MONEY.format(savings), savings)}</td>` +
+        `<td class="num">${pct(row.result.success_probability)}${successDelta(row.delta.success_probability)}</td>` +
+        `<td class="num">${monthYear(row.result.ready_date)}${readyDelta(row.delta.ready_months)}</td></tr>`;
     }).join('');
     $('rt-scenario-body').innerHTML = baseRow + rows;
   }

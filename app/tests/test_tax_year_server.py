@@ -20,12 +20,36 @@ from .http_server_fixture import request_json, serve
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 FIXTURE = Path(__file__).parent / "fixtures" / "tax_year_payload.json"
 
+# The example Journal's registered-account rows, as a Wealthsimple activity
+# export: the Taxes tab reads registered accounts from the Portfolio export only.
+EXPORT_HEADER = ("transaction_date,account_type,account_id,activity_type,"
+                 "activity_sub_type,net_cash_amount,currency,symbol,name,quantity,"
+                 "unit_price,commission,description")
+EXPORT_ROWS = [
+    ("2026-02-15", "RRSP", "r1", 1500),   # Jan-Mar 1: counts for 2025
+    ("2026-03-05", "TFSA", "t1", 3000),
+    ("2026-04-01", "FHSA", "f1", 2000),   # first FHSA contribution
+    ("2026-09-18", "TFSA", "t1", -500),   # TFSA withdrawal
+    ("2026-11-14", "RRSP", "r1", 2000),   # counts for 2026
+]
+
+
+def write_export(folder: Path, rows=EXPORT_ROWS) -> Path:
+    lines = [EXPORT_HEADER] + [
+        f"{day},{kind},{account},MoneyMovement,EFT,{amount},CAD,,Example deposit,0,0,0,"
+        for day, kind, account, amount in rows
+    ]
+    path = folder / "activities-export-2026-12-01.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
 
 @pytest.fixture
 def hub(tmp_path):
     workbook = tmp_path / "Personal Budget.xlsx"
     shutil.copy2(EXAMPLES / "Personal Budget Template.xlsx", workbook)
     shutil.copy2(EXAMPLES / "tax_year.json", tmp_path / "tax_year.json")
+    write_export(tmp_path)
     payload_path = tmp_path / "portfolio_payload.json"
     handler = make_handler(
         object(), BudgetPayloadCache(workbook),
@@ -65,7 +89,13 @@ def test_example_data_gives_the_expected_room(hub):
     assert (fhsa["room"], fhsa["contributed"], fhsa["left"]) == (8000, 2000, 6000)
     assert payload["data_date"] == "2026-11-14"
     assert payload["needs_inputs"] == []
-    assert {a["name"]: a["kind"] for a in payload["ledger_accounts"]}["TFSA Account"] == "tfsa"
+    assert "ledger_accounts" not in payload
+    assert [s["label"] for s in tfsa["sources"]] == ["TFSA (Portfolio export)"]
+    assert payload["defaults"] == {"fhsa": {"opened_year": 2026, "first_contribution": "2026-04-01"}}
+    life = {row["kind"]: row for row in payload["lifetime"]["rows"]}
+    assert payload["lifetime"]["through"] == "2026-12-31"
+    assert (life["rrsp"]["contributed"], life["tfsa"]["net"]) == (3500, 2500)
+    assert (life["fhsa"]["contributed"], life["fhsa"]["limit"], life["fhsa"]["left"]) == (2000, 40000, 38000)
 
     _, prior = request_json(base_url, "GET", "/api/tax-year/payload?year=2025")
     assert _account(prior, "rrsp")["contributed"] == 1500
@@ -92,7 +122,6 @@ def test_inputs_are_saved_beside_the_data_not_in_the_workbook(hub):
     body = {
         "schema_version": 1,
         "years": {"2026": {"rrsp": {"deduction_limit": 25000}}},
-        "journal_accounts": {"RRSP Account": {"kind": "rrsp", "source": "journal"}},
     }
     status, saved = request_json(base_url, "POST", "/api/tax-year/inputs", body)
     assert status == 200
@@ -102,16 +131,28 @@ def test_inputs_are_saved_beside_the_data_not_in_the_workbook(hub):
     assert workbook.read_bytes() == before
     _, payload = request_json(base_url, "GET", "/api/tax-year/payload?year=2026")
     assert _account(payload, "rrsp")["room"] == 25000
-    # The TFSA is no longer marked, so its Journal rows are not counted.
-    assert _account(payload, "tfsa")["contributed"] == 0
+    # Contributions still come from the Portfolio export.
+    assert _account(payload, "tfsa")["contributed"] == 3000
+
+
+def test_old_journal_markings_are_accepted_and_dropped(hub):
+    base_url, tmp_path, _ = hub
+    body = {
+        "schema_version": 1,
+        "years": {"2026": {"tfsa": {"jan1_room": 9500}}},
+        "journal_accounts": {"TFSA Account": {"kind": "tfsa", "source": "journal"}},
+    }
+    status, saved = request_json(base_url, "POST", "/api/tax-year/inputs", body)
+    assert status == 200
+    assert "journal_accounts" not in saved["inputs"]
+    stored = json.loads((tmp_path / "tax_year.json").read_text(encoding="utf-8"))
+    assert "journal_accounts" not in stored
 
 
 @pytest.mark.parametrize("body, words", [
     ({"years": {"2026": {"rrsp": {"deduction_limit": -1}}}}, "negative"),
     ({"years": {"26": {}}}, "four digits"),
     ({"years": {"2026": {"resp": {}}}}, "kind"),
-    ({"journal_accounts": {"X": {"kind": "rdsp"}}}, "kind"),
-    ({"journal_accounts": {"X": {"kind": "tfsa", "source": "bank"}}}, "source"),
     ({"schema_version": 2}, "schema_version"),
     ({"surprise": 1}, "Unknown"),
 ])
@@ -145,8 +186,6 @@ def test_requests_from_another_host_are_refused(hub):
 def test_missing_inputs_file_means_every_room_needs_input(tmp_path):
     service = TaxYearService(
         TaxYearInputsStore(tmp_path / "tax_year.json"),
-        journal_rows=lambda: [],
-        ledger_accounts=lambda: {},
         portfolio_rows=lambda: ([], []),
         today=lambda: date(2026, 12, 25),
     )
@@ -157,46 +196,58 @@ def test_missing_inputs_file_means_every_room_needs_input(tmp_path):
     assert payload["data_date"] is None
 
 
-def test_portfolio_and_journal_count_each_account_once(tmp_path):
+def test_only_the_portfolio_export_counts(tmp_path):
     store = TaxYearInputsStore(tmp_path / "tax_year.json")
-    store.save({
-        "years": {"2026": {"tfsa": {"jan1_room": 20000}}},
-        "journal_accounts": {
-            "Broker TFSA": {"kind": "tfsa", "source": "portfolio"},
-            "Bank TFSA": {"kind": "tfsa", "source": "journal"},
-        },
-    })
-    journal = [
-        {"date": "2026-03-01", "debit": "Broker TFSA", "credit": "Checking", "amount": 5000, "note": ""},
-        {"date": "2026-04-01", "debit": "Bank TFSA", "credit": "Checking", "amount": 1000, "note": ""},
-    ]
+    store.save({"years": {"2026": {"tfsa": {"jan1_room": 20000}}}})
     portfolio = [{
         "date": "2026-03-02", "account": "TFSA|acct1", "type": "CONTRIB",
         "cash_native": 5000.0, "currency": "CAD", "external_flow_native": 5000.0,
     }]
     service = TaxYearService(
-        store,
-        journal_rows=lambda: journal,
-        ledger_accounts=lambda: {"Checking": "asset", "Broker TFSA": "asset", "Bank TFSA": "asset"},
-        portfolio_rows=lambda: (portfolio, []),
-        today=lambda: date(2026, 12, 25),
+        store, portfolio_rows=lambda: (portfolio, []), today=lambda: date(2026, 12, 25),
     )
     payload = service.payload(2026)
     tfsa = _account(payload, "tfsa")
-    assert tfsa["contributed"] == 6000
-    assert tfsa["left"] == 14000
+    assert tfsa["contributed"] == 5000
+    assert tfsa["left"] == 15000
     assert payload["portfolio_accounts"] == [{"id": "TFSA|acct1", "kind": "tfsa", "label": "TFSA"}]
+    assert payload["data_date"] == "2026-03-02"
 
 
-def test_a_marked_account_missing_from_the_ledger_is_a_warning(tmp_path):
-    store = TaxYearInputsStore(tmp_path / "tax_year.json")
-    store.save({"journal_accounts": {"Old TFSA": {"kind": "tfsa", "source": "journal"}}})
+def test_an_old_inputs_file_with_journal_markings_still_loads(tmp_path):
+    path = tmp_path / "tax_year.json"
+    path.write_text(json.dumps({
+        "schema_version": 1,
+        "journal_accounts": {"Old TFSA": {"kind": "tfsa", "source": "journal"}},
+    }), encoding="utf-8")
     service = TaxYearService(
-        store, journal_rows=lambda: [], ledger_accounts=lambda: {},
-        portfolio_rows=lambda: ([], []), today=lambda: date(2026, 12, 25),
+        TaxYearInputsStore(path), portfolio_rows=lambda: ([], []),
+        today=lambda: date(2026, 12, 25),
     )
-    assert any("Old TFSA" in w for w in service.payload(2026)["warnings"])
+    payload = service.payload(2026)
+    assert "journal_accounts" not in payload["inputs"]
+    assert payload["warnings"] == []
 
 
-def test_validate_inputs_drops_empty_entries():
-    assert validate_inputs({"years": {"2026": {"rrsp": {"deduction_limit": None}}}}) == {"schema_version": 1}
+def test_fhsa_opening_year_defaults_to_the_first_contribution(tmp_path):
+    store = TaxYearInputsStore(tmp_path / "tax_year.json")
+    portfolio = [
+        {"date": "2025-06-10", "account": "FHSA|f1", "type": "CONTRIB",
+         "cash_native": 4000.0, "currency": "CAD", "external_flow_native": 4000.0},
+        {"date": "2026-02-01", "account": "FHSA|f1", "type": "CONTRIB",
+         "cash_native": 1000.0, "currency": "CAD", "external_flow_native": 1000.0},
+    ]
+    service = TaxYearService(
+        store, portfolio_rows=lambda: (portfolio, []), today=lambda: date(2026, 12, 25),
+    )
+    payload = service.payload(2026)
+    assert payload["defaults"]["fhsa"] == {"opened_year": 2025, "first_contribution": "2025-06-10"}
+    assert "fhsa" not in payload["inputs"]
+    fhsa = _account(payload, "fhsa")
+    # Opened 2025: $8,000 + $4,000 carried forward.
+    assert (fhsa["state"], fhsa["room"], fhsa["left"]) == ("estimated", 12000, 11000)
+
+    # A year the user enters replaces the default.
+    store.save({"fhsa": {"opened_year": 2026}})
+    fhsa = _account(service.payload(2026), "fhsa")
+    assert fhsa["room"] == 8000

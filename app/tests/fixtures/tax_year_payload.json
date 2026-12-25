@@ -30,11 +30,11 @@
       "lifetime": null,
       "period_end": null,
       "sources": [
-        {"source": "journal", "account": "RRSP Account", "label": "RRSP Account (Journal)", "contributed": 11000, "withdrawn": 0}
+        {"source": "portfolio", "account": "RRSP|r1", "label": "RRSP (Portfolio export)", "contributed": 11000, "withdrawn": 0}
       ],
       "flows": [
-        {"date": "2026-11-14", "direction": "in", "amount": 8000, "source": "journal", "account": "RRSP Account", "counts_for": 2026},
-        {"date": "2027-02-10", "direction": "in", "amount": 3000, "source": "journal", "account": "RRSP Account", "counts_for": 2026}
+        {"date": "2026-11-14", "direction": "in", "amount": 8000, "source": "portfolio", "account": "RRSP|r1", "counts_for": 2026},
+        {"date": "2027-02-10", "direction": "in", "amount": 3000, "source": "portfolio", "account": "RRSP|r1", "counts_for": 2026}
       ]
     },
     {
@@ -55,11 +55,11 @@
       "lifetime": null,
       "period_end": null,
       "sources": [
-        {"source": "journal", "account": "TFSA Account", "label": "TFSA Account (Journal)", "contributed": 10000, "withdrawn": 4000}
+        {"source": "portfolio", "account": "TFSA|t1", "label": "TFSA (Portfolio export)", "contributed": 10000, "withdrawn": 4000}
       ],
       "flows": [
-        {"date": "2026-02-03", "direction": "in", "amount": 10000, "source": "journal", "account": "TFSA Account", "counts_for": 2026},
-        {"date": "2026-09-18", "direction": "out", "amount": 4000, "source": "journal", "account": "TFSA Account", "counts_for": 2026}
+        {"date": "2026-02-03", "direction": "in", "amount": 10000, "source": "portfolio", "account": "TFSA|t1", "counts_for": 2026},
+        {"date": "2026-09-18", "direction": "out", "amount": 4000, "source": "portfolio", "account": "TFSA|t1", "counts_for": 2026}
       ]
     },
     {
@@ -80,10 +80,10 @@
       "lifetime": {"limit": 40000, "used": 16000, "left": 24000},
       "period_end": "2040-12-31",
       "sources": [
-        {"source": "journal", "account": "FHSA Account", "label": "FHSA Account (Journal)", "contributed": 13000, "withdrawn": 0}
+        {"source": "portfolio", "account": "FHSA|f1", "label": "FHSA (Portfolio export)", "contributed": 13000, "withdrawn": 0}
       ],
       "flows": [
-        {"date": "2026-04-01", "direction": "in", "amount": 13000, "source": "journal", "account": "FHSA Account", "counts_for": 2026}
+        {"date": "2026-04-01", "direction": "in", "amount": 13000, "source": "portfolio", "account": "FHSA|f1", "counts_for": 2026}
       ]
     }
   ],
@@ -93,7 +93,19 @@
     {"key": "fhsa_left", "label": "FHSA room left", "unit": "dollars", "value": 0, "detail": "$24,000 lifetime left", "tone": null},
     {"key": "rrsp_deadline", "label": "RRSP deadline", "unit": "date", "value": "2027-03-01", "detail": "For 2026 contributions", "tone": null}
   ],
+  "lifetime": {
+    "through": "2026-12-31",
+    "rows": [
+      {"kind": "rrsp", "label": "RRSP", "contributed": 13000, "withdrawn": 0, "net": 13000,
+       "first_year": 2026, "count": 2, "limit": null, "left": null},
+      {"kind": "tfsa", "label": "TFSA", "contributed": 110000, "withdrawn": 10000, "net": 100000,
+       "first_year": 2015, "count": 4, "limit": null, "left": null},
+      {"kind": "fhsa", "label": "FHSA", "contributed": 16000, "withdrawn": 0, "net": 16000,
+       "first_year": 2025, "count": 2, "limit": 40000, "left": 24000}
+    ]
+  },
   "needs_inputs": [],
+  "defaults": {"fhsa": {"opened_year": 2025, "first_contribution": "2025-05-01"}},
   "inputs": {
     "schema_version": 1,
     "birth_year": 1990,
@@ -104,20 +116,8 @@
         "fhsa": {"participation_room": 13000}
       }
     },
-    "fhsa": {"opened_year": 2025, "first_qualifying_withdrawal_year": null},
-    "journal_accounts": {
-      "RRSP Account": {"kind": "rrsp", "source": "journal"},
-      "TFSA Account": {"kind": "tfsa", "source": "journal"},
-      "FHSA Account": {"kind": "fhsa", "source": "journal"}
-    }
+    "fhsa": {"opened_year": 2025, "first_qualifying_withdrawal_year": null}
   },
-  "ledger_accounts": [
-    {"name": "Primary Checking", "kind": null, "source": null},
-    {"name": "Savings Account", "kind": null, "source": null},
-    {"name": "RRSP Account", "kind": "rrsp", "source": "journal"},
-    {"name": "TFSA Account", "kind": "tfsa", "source": "journal"},
-    {"name": "FHSA Account", "kind": "fhsa", "source": "journal"}
-  ],
   "portfolio_accounts": [],
   "warnings": [],
   "disclaimer": "Estimates from what you entered and your transactions. Your notice of assessment and CRA My Account show your official room. Not tax advice."
