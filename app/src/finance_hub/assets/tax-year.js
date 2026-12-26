@@ -174,7 +174,7 @@ window.HubTaxYear = (() => {
     const group = $('ty-years');
     const list = years || [];
     group.hidden = list.length < 2;
-    // One option per year that has a parameter file, in the payload's order.
+    // One option per year from the first Portfolio year, in the payload's order.
     $('ty-year').innerHTML = list.map(value =>
       `<option value="${esc(value)}"${value === year ? ' selected' : ''}>${esc(value)}</option>`
     ).join('');
@@ -252,18 +252,24 @@ window.HubTaxYear = (() => {
     </tr>`;
   }
 
+  // One table of dated contributions and withdrawals; labelOf names the
+  // account a flow came from.
+  function flowsTable(flows, labelOf) {
+    return `<table class="nf-table ty-flows-table"><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col" class="num">Amount</th><th scope="col">From</th></tr></thead><tbody>${flows.map(flow => `<tr>
+          <td class="ty-flow-date">${esc(isoDate(flow.date))}</td>
+          <td class="ty-flow-type">${flow.direction === 'out' ? 'Withdrawal' : 'Contribution'}</td>
+          <td class="num ty-flow-amount">${esc(money(flow.amount))}</td>
+          <td class="ty-flow-source">${esc(labelOf(flow))}</td>
+        </tr>`).join('')}</tbody></table>`;
+  }
+
   function flowsBlock(account) {
     const flows = account.flows || [];
     const labels = {};
     (account.sources || []).forEach(source => { labels[source.account] = source.label; });
     const name = account.label || KIND_LABELS[account.kind] || account.kind;
     const body = flows.length
-      ? `<table class="nf-table ty-flows-table"><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col" class="num">Amount</th><th scope="col">From</th></tr></thead><tbody>${flows.map(flow => `<tr>
-          <td class="ty-flow-date">${esc(isoDate(flow.date))}</td>
-          <td class="ty-flow-type">${flow.direction === 'out' ? 'Withdrawal' : 'Contribution'}</td>
-          <td class="num ty-flow-amount">${esc(money(flow.amount))}</td>
-          <td class="ty-flow-source">${esc(labels[flow.account] || flow.account || '')}</td>
-        </tr>`).join('')}</tbody></table>`
+      ? flowsTable(flows, flow => labels[flow.account] || flow.account || '')
       : `<p class="ty-flows-none">No transactions count toward ${esc(name)} room for ${esc(payload.year)}.</p>`;
     return `<details class="nf-disclosure ty-flows" data-kind="${esc(account.kind)}">
       <summary>${esc(name)} transactions counted (${flows.length})</summary>
@@ -316,6 +322,20 @@ window.HubTaxYear = (() => {
     </tr>`;
   }
 
+  // Every transaction behind a row's totals, oldest first, one disclosure per
+  // account under the lifetime table (the same shape as the room panel's).
+  function lifetimeFlowsBlock(row, through) {
+    const flows = row.flows || [];
+    const name = row.label || KIND_LABELS[row.kind] || row.kind;
+    const body = flows.length
+      ? flowsTable(flows, flow => flow.label || flow.account || '')
+      : `<p class="ty-flows-none">No ${esc(name)} transactions through ${esc(isoDate(through))}.</p>`;
+    return `<details class="nf-disclosure ty-flows" data-kind="${esc(row.kind)}">
+      <summary>${esc(name)} transactions, all years (${flows.length})</summary>
+      <div class="nf-disclosure-body">${body}</div>
+    </details>`;
+  }
+
   function drawLifetime(lifetime, empty) {
     const panel = $('ty-lifetime');
     const rows = (lifetime && lifetime.rows) || [];
@@ -324,7 +344,8 @@ window.HubTaxYear = (() => {
       return;
     }
     panel.hidden = false;
-    $('ty-lifetime-note').textContent = `All years, through ${isoDate(lifetime.through)}. Withdrawals don't add back RRSP or FHSA room.`;
+    const open = new Set([...document.querySelectorAll('#ty-lifetime-body details[open]')].map(node => node.dataset.kind));
+    $('ty-lifetime-note').textContent = `All years, through ${isoDate(lifetime.through)}. RRSP withdrawals don't add back room; taxable FHSA withdrawals do, outside the FHSA lifetime limit.`;
     $('ty-lifetime-body').innerHTML = rows.every(row => !row.count)
       ? '<p class="ty-flows-none">No contributions to an RRSP, TFSA or FHSA found yet.</p>'
       : `<div class="nf-table-wrap ty-life-wrap">
@@ -338,7 +359,9 @@ window.HubTaxYear = (() => {
           </tr></thead>
           <tbody>${rows.map(lifetimeRow).join('')}</tbody>
         </table>
-      </div>`;
+      </div>
+      <div class="ty-flows-list">${rows.map(row => lifetimeFlowsBlock(row, lifetime.through)).join('')}</div>`;
+    document.querySelectorAll('#ty-lifetime-body details').forEach(node => { if (open.has(node.dataset.kind)) node.open = true; });
   }
 
   // --------------------------------------------------------------- form --

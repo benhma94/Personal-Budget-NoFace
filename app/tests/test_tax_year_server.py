@@ -96,6 +96,9 @@ def test_example_data_gives_the_expected_room(hub):
     assert payload["lifetime"]["through"] == "2026-12-31"
     assert (life["rrsp"]["contributed"], life["tfsa"]["net"]) == (3500, 2500)
     assert (life["fhsa"]["contributed"], life["fhsa"]["limit"], life["fhsa"]["left"]) == (2000, 40000, 38000)
+    assert [(f["date"], f["direction"], f["amount"]) for f in life["tfsa"]["flows"]] == [
+        ("2026-03-05", "in", 3000), ("2026-09-18", "out", 500)]
+    assert life["tfsa"]["flows"][0]["label"] == "TFSA (Portfolio export)"
 
     _, prior = request_json(base_url, "GET", "/api/tax-year/payload?year=2025")
     assert _account(prior, "rrsp")["contributed"] == 1500
@@ -251,3 +254,63 @@ def test_fhsa_opening_year_defaults_to_the_first_contribution(tmp_path):
     store.save({"fhsa": {"opened_year": 2026}})
     fhsa = _account(service.payload(2026), "fhsa")
     assert fhsa["room"] == 8000
+
+
+def _row(day, account, amount, kind="CONTRIB"):
+    return {"date": day, "account": account, "type": kind, "cash_native": float(amount),
+            "currency": "CAD", "external_flow_native": float(amount)}
+
+
+def _service(tmp_path, portfolio, inputs=None):
+    store = TaxYearInputsStore(tmp_path / "tax_year.json")
+    if inputs is not None:
+        store.save(inputs)
+    return TaxYearService(store, portfolio_rows=lambda: (portfolio, []),
+                          today=lambda: date(2026, 12, 25))
+
+
+def test_year_dropdown_starts_at_the_first_portfolio_year(tmp_path):
+    portfolio = [
+        _row("2019-05-01", "TFSA|t1", 3000),
+        _row("2018-08-20", "Non-registered|n1", 100),  # any Portfolio row counts
+        _row("2026-03-05", "TFSA|t1", 1000),
+    ]
+    payload = _service(tmp_path, portfolio).payload(2026)
+    assert payload["years"] == list(range(2018, 2028))
+
+
+def test_year_dropdown_starts_later_when_the_portfolio_starts_later(tmp_path):
+    payload = _service(tmp_path, [_row("2026-05-01", "TFSA|t1", 100)]).payload(2026)
+    assert payload["years"] == [2026, 2027]
+
+
+def test_an_rrsp_contribution_by_mar_1_reaches_back_a_year(tmp_path):
+    # Feb 10, 2021 counts for 2020, so 2020 is in the list.
+    payload = _service(tmp_path, [_row("2021-02-10", "RRSP|r1", 1000)]).payload(2026)
+    assert payload["years"][0] == 2020
+    prior = _service(tmp_path, [_row("2021-02-10", "RRSP|r1", 1000)]).payload(2020)
+    assert _account(prior, "rrsp")["contributed"] == 1000
+
+
+def test_without_portfolio_rows_the_list_is_the_parameter_years(tmp_path):
+    assert _service(tmp_path, []).payload(2026)["years"] == [2025, 2026, 2027]
+
+
+def test_a_year_before_the_files_uses_its_own_limits_from_history(tmp_path):
+    portfolio = [_row("2019-05-01", "TFSA|t1", 3000), _row("2019-09-01", "TFSA|t1", -500, "WITHDRAW")]
+    payload = _service(tmp_path, portfolio, {"schema_version": 1, "birth_year": 1990}).payload(2019)
+    assert payload["year"] == 2019
+    assert payload["rules"]["fallback"] is True and payload["rules"]["year"] == 2025
+    assert "2019 TFSA limit and RRSP dollar limit from the limits history" in payload["rules"]["note"]
+    tfsa = _account(payload, "tfsa")
+    # 2009-2019 limits: 5,000 x4 + 5,500 x2 + 10,000 + 5,500 x3 + 6,000 (not 2025's 7,000).
+    assert (tfsa["state"], tfsa["room"]) == ("estimated", 63500)
+    assert tfsa["left"] == 60500
+    assert tfsa["next_year_room"] == 60500 + 6000 + 500  # 2020 limit from history
+    # FHSA did not exist yet; it stays not open.
+    assert _account(payload, "fhsa")["state"] == "not_open"
+
+
+def test_a_year_with_its_own_file_keeps_the_file_note(tmp_path):
+    payload = _service(tmp_path, [_row("2019-05-01", "TFSA|t1", 3000)]).payload(2026)
+    assert payload["rules"]["fallback"] is False and payload["rules"]["note"] is None

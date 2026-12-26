@@ -176,6 +176,66 @@ def read_portfolio_rows(folder: str | Path) -> tuple[list[dict[str, Any]], list[
     return frame.to_dict("records"), []
 
 
+def _first_date(rows: Iterable[dict[str, Any]]) -> date | None:
+    first: date | None = None
+    for row in rows:
+        try:
+            day = tax_year._to_date(row.get("date"))  # noqa: SLF001
+        except (TypeError, ValueError):
+            continue
+        if first is None or day < first:
+            first = day
+    return first
+
+
+def year_options(param_years: list[int], portfolio: Iterable[dict[str, Any]],
+                 flows: Iterable[tax_year.Flow], rules: dict[str, Any]) -> list[int]:
+    """The Tax year dropdown: every year from the first Portfolio year through
+    the last year with a parameter file, lowest first.
+
+    The first Portfolio year is the year of the earliest row in the Portfolio
+    export, or the year before it when the earliest RRSP contribution was made
+    by Mar 1 and so counts for the year before. Without Portfolio rows the
+    list is the parameter-file years. Years before the first file use that
+    file's rules with the year's limits from history.json (see payload).
+    """
+    if not param_years:
+        return []
+    first = _first_date(portfolio)
+    if first is None:
+        return list(param_years)
+    start = first.year
+    for flow in flows:
+        if flow.kind == "rrsp":
+            start = min(start, tax_year._rrsp_counts_for(flow.date, rules))  # noqa: SLF001
+    end = max(param_years)
+    start = min(start, end)
+    return list(range(start, end + 1))
+
+
+def _history_rules(values: dict[str, Any], year: int,
+                   history: dict[str, dict[int, Any]]) -> tuple[dict[str, Any], list[str]]:
+    """``values`` with each yearly limit that history.json has for ``year``
+    put in place of the borrowed file's. Returns (values, keys replaced)."""
+    out = dict(values)
+    replaced = []
+    for key, series in (history or {}).items():
+        if key in out and year in series:
+            out[key] = series[year]
+            replaced.append(key)
+    return out, replaced
+
+
+_HISTORY_LABELS = {
+    "ca.tfsa.annual_limit": "TFSA limit",
+    "ca.rrsp.dollar_limit": "RRSP dollar limit",
+}
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def _latest_date(rows: Iterable[dict[str, Any]]) -> date | None:
     latest: date | None = None
     for row in rows:
@@ -219,9 +279,8 @@ class TaxYearService:
             raise ValueError("year must be between 1900 and 9999")
         warnings: list[str] = []
 
-        years = tax_params.available_years(self._root)
+        param_years = tax_params.available_years(self._root)
         rules = tax_params.load_rules(year, self._root)
-        rules_by_year = {y: tax_params.load_rules(y, self._root).values for y in years}
         history = tax_params.load_history(self._root)
         inputs = self._inputs.load()
 
@@ -232,8 +291,24 @@ class TaxYearService:
         warnings.extend(flow_warnings)
         flows.sort(key=lambda f: (f.date, f.kind, f.source, f.account))
 
+        years = year_options(param_years, portfolio, flows, rules.values)
+        # A year with no file borrows the nearest file's rules; its own yearly
+        # limits (TFSA, RRSP dollar limit) come from history.json when it has them.
+        rules_by_year = {}
+        for y in sorted(set(param_years) | set(years)):
+            loaded = tax_params.load_rules(y, self._root)
+            rules_by_year[y] = (_history_rules(loaded.values, y, history)[0]
+                                if loaded.fallback else loaded.values)
+        values, replaced = ((_history_rules(rules.values, year, history)) if rules.fallback
+                            else (rules.values, []))
+        note = rules.note
+        if replaced:
+            labels = _and([_HISTORY_LABELS.get(key, key) for key in replaced])
+            note = (f"No {year} rules file, so this uses the {rules.year} rules "
+                    f"with the {year} {labels} from the limits history.")
+
         summary = tax_year.summarize(
-            year, rules.values, history, inputs, flows, rules_by_year=rules_by_year,
+            year, values, history, inputs, flows, rules_by_year=rules_by_year,
         )
 
         portfolio_accounts: dict[str, dict[str, Any]] = {}
@@ -255,7 +330,7 @@ class TaxYearService:
                 "requested_year": rules.requested_year,
                 "status": rules.status,
                 "fallback": rules.fallback,
-                "note": rules.note,
+                "note": note,
                 "updated": rules.updated,
             },
             "accounts": summary["accounts"],

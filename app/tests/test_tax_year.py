@@ -249,22 +249,86 @@ def test_fhsa_carry_forward_cap():
     assert acct["room_note"] == "$8,000 plus $8,000 carried forward"
 
 
-def test_fhsa_lifetime_cap_and_withdrawals_do_not_restore():
+def test_fhsa_lifetime_cap_and_taxable_withdrawal_restores_room():
     flows = [
         flow("2023-02-01", "fhsa", "in", 8000),
         flow("2024-02-01", "fhsa", "in", 8000),
         flow("2025-02-01", "fhsa", "in", 8000),
         flow("2026-02-01", "fhsa", "in", 8000),
-        flow("2026-06-01", "fhsa", "out", 5000),
+        flow("2026-06-01", "fhsa", "out", 5000),  # taxable: no qualifying withdrawal yet
     ]
     acct = ty.fhsa_room(2027, RULES_2027, None, {"opened_year": 2023}, flows,
                         birth_year=None, rules_by_year=RULES_BY_YEAR)
-    assert acct["room"] == 8000  # 40,000 - 32,000 before 2027
+    # 40,000 - 32,000 before 2027, plus 5,000 re-participation room
+    # (ITA s. 207.01(1) "excess FHSA amount", variable F).
+    assert acct["room"] == 13000
+    assert acct["room_note"] == "$8,000, $5,000 back from earlier withdrawals"
     later = ty.fhsa_room(2027, RULES_2027, None, {"opened_year": 2023},
-                         flows + [flow("2027-01-15", "fhsa", "in", 8000)],
+                         flows + [flow("2027-01-15", "fhsa", "in", 13000)],
                          birth_year=None, rules_by_year=RULES_BY_YEAR)
-    assert later["left"] == 0
+    assert later["left"] == 0 and later["warning"] is None
+    # The 5,000 that went back in on re-participation room is outside the
+    # $40,000 lifetime limit.
     assert later["lifetime"] == {"limit": 40000, "used": 40000, "left": 0}
+
+
+def test_fhsa_taxable_withdrawal_can_go_back_in_the_same_year():
+    flows = [
+        flow("2025-03-01", "fhsa", "in", 8000),
+        flow("2025-06-01", "fhsa", "out", 3000),
+        flow("2025-09-01", "fhsa", "in", 3000),
+    ]
+    acct = ty.fhsa_room(2025, RULES_2025, None, {"opened_year": 2025}, flows,
+                        birth_year=None, rules_by_year=RULES_BY_YEAR)
+    assert acct["room"] == 11000
+    assert acct["room_note"] == "First year: $8,000, $3,000 withdrawn this year"
+    assert acct["left"] == 0 and acct["warning"] is None
+    # It was used in 2025, so it gives no re-participation room in 2026.
+    nxt = ty.fhsa_room(2026, RULES_2026, None, {"opened_year": 2025}, flows,
+                       birth_year=None, rules_by_year=RULES_BY_YEAR)
+    assert nxt["room"] == 8000
+    assert nxt["lifetime"]["used"] == 8000
+
+
+def test_fhsa_taxable_withdrawal_cures_an_excess_first():
+    flows = [flow("2025-03-01", "fhsa", "in", 9000), flow("2025-10-01", "fhsa", "out", 1000)]
+    acct = ty.fhsa_room(2025, RULES_2025, None, {"opened_year": 2025}, flows,
+                        birth_year=None, rules_by_year=RULES_BY_YEAR)
+    assert acct["left"] == 0 and acct["warning"] is None
+    nxt = ty.fhsa_room(2026, RULES_2026, None, {"opened_year": 2025}, flows,
+                       birth_year=None, rules_by_year=RULES_BY_YEAR)
+    assert nxt["room"] == 8000  # nothing restored: the withdrawal cured the excess
+    assert nxt["lifetime"]["used"] == 8000
+
+
+def test_fhsa_excess_carries_into_the_next_year():
+    flows = [flow("2025-03-01", "fhsa", "in", 9000)]
+    acct = ty.fhsa_room(2026, RULES_2026, None, {"opened_year": 2025}, flows,
+                        birth_year=None, rules_by_year=RULES_BY_YEAR)
+    assert acct["room"] == 7000
+    assert acct["room_note"] == "$8,000, less $1,000 over from 2025"
+    assert acct["lifetime"]["used"] == 9000
+
+
+def test_fhsa_qualifying_withdrawals_restore_nothing():
+    flows = [flow("2025-03-01", "fhsa", "in", 8000), flow("2026-05-01", "fhsa", "out", 8000)]
+    fhsa = {"opened_year": 2025, "first_qualifying_withdrawal_year": 2026}
+    acct = ty.fhsa_room(2026, RULES_2026, None, fhsa, flows,
+                        birth_year=None, rules_by_year=RULES_BY_YEAR)
+    assert acct["room"] == 8000 and acct["left"] == 8000
+    assert acct["room_note"] == "$8,000"
+    assert ty.fhsa_withdrawal_is_taxable(date(2025, 12, 31), fhsa)
+    assert not ty.fhsa_withdrawal_is_taxable(date(2026, 1, 1), fhsa)
+
+
+def test_fhsa_entered_room_adds_this_years_taxable_withdrawals():
+    flows = [flow("2026-05-01", "fhsa", "out", 2000), flow("2026-07-01", "fhsa", "in", 9000)]
+    acct = ty.fhsa_room(2026, RULES_2026, {"participation_room": 8000},
+                        {"opened_year": 2025}, flows, birth_year=None,
+                        rules_by_year=RULES_BY_YEAR)
+    assert acct["state"] == "full"
+    assert acct["room"] == 10000 and acct["left"] == 1000
+    assert acct["room_note"] == "$8,000 entered, $2,000 withdrawn this year"
 
 
 def test_fhsa_period_ended():
@@ -478,11 +542,22 @@ def test_lifetime_totals_all_years_through_the_year_shown():
         flow("2027-02-10", "rrsp", "in", 3000),  # after Dec 31, 2026: not yet in the total
     ]
     rrsp, tfsa, fhsa = ty.lifetime_totals(2026, RULES_2026, flows)
+    rrsp_flows = rrsp.pop("flows")
     assert rrsp == {"kind": "rrsp", "label": "RRSP", "contributed": 6000.5, "withdrawn": 0,
                     "net": 6000.5, "first_year": 2019, "count": 2, "limit": None, "left": None}
+    # The transactions behind the totals, oldest first, through Dec 31 only.
+    assert rrsp_flows == [
+        {"date": "2019-02-10", "direction": "in", "amount": 4000, "source": "portfolio",
+         "account": "RRSP|a1", "label": "RRSP (Portfolio export)"},
+        {"date": "2026-11-14", "direction": "in", "amount": 2000.5, "source": "portfolio",
+         "account": "RRSP|a1", "label": "RRSP (Portfolio export)"},
+    ]
+    assert [(f["date"], f["direction"]) for f in tfsa["flows"]] == [
+        ("2012-03-01", "in"), ("2020-06-01", "out"), ("2026-02-03", "in")]
+    assert all(len(row["flows"]) == row["count"] for row in (tfsa, fhsa))
     assert (tfsa["contributed"], tfsa["withdrawn"], tfsa["net"], tfsa["first_year"]) == (12000, 1500, 10500, 2012)
     assert tfsa["limit"] is None and tfsa["left"] is None
-    # FHSA withdrawals never give lifetime room back.
+    # Without the room walk every FHSA contribution counts against the limit.
     assert (fhsa["contributed"], fhsa["withdrawn"], fhsa["net"]) == (16000, 500, 15500)
     assert (fhsa["limit"], fhsa["left"], fhsa["first_year"]) == (40000, 24000, 2025)
     later = ty.lifetime_totals(2027, RULES_2027, flows)
@@ -493,9 +568,28 @@ def test_lifetime_totals_empty_and_capped():
     rows = ty.lifetime_totals(2026, RULES_2026, [])
     assert [r["kind"] for r in rows] == ["rrsp", "tfsa", "fhsa"]
     assert all(r["count"] == 0 and r["contributed"] == 0 and r["first_year"] is None for r in rows)
+    assert all(r["flows"] == [] for r in rows)
     assert rows[2]["left"] == 40000
     over = ty.lifetime_totals(2026, RULES_2026, [flow("2026-01-05", "fhsa", "in", 45000)])
     assert over[2]["left"] == 0
+    restored = ty.lifetime_totals(2026, RULES_2026, [flow("2026-01-05", "fhsa", "in", 45000)],
+                                  fhsa_used=35000)
+    assert restored[2]["left"] == 5000
+
+
+def test_summarize_lifetime_row_uses_the_fhsa_room_walk():
+    flows = [
+        flow("2023-02-01", "fhsa", "in", 8000),
+        flow("2024-02-01", "fhsa", "in", 8000),
+        flow("2025-02-01", "fhsa", "in", 8000),
+        flow("2026-02-01", "fhsa", "in", 8000),
+        flow("2026-06-01", "fhsa", "out", 5000),
+        flow("2027-01-15", "fhsa", "in", 13000),
+    ]
+    result = ty.summarize(2027, RULES_2027, None, {"fhsa": {"opened_year": 2023}}, flows,
+                          rules_by_year=RULES_BY_YEAR)
+    fhsa = result["lifetime"]["rows"][2]
+    assert (fhsa["contributed"], fhsa["withdrawn"], fhsa["left"]) == (45000, 5000, 0)
 
 
 def test_summarize_lifetime_through_date():
