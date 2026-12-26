@@ -1,10 +1,18 @@
 name: CI
 
+# Each run tests one Python version to save Actions minutes. Pull requests test 3.12,
+# the version the Windows build ships with. Merges to main test 3.11, the lowest version
+# pyproject.toml supports, so both stay covered.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
+# A newer push to a pull request stops the run for the older one.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -14,7 +22,7 @@ jobs:
         working-directory: app
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["${{ github.event_name == 'pull_request' && '3.12' || '3.11' }}"]
 
     steps:
       - uses: actions/checkout@v5

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.23 — 2026-12-26
+
+Version 0.1.22 → 0.1.23.
+
+- Taxes: the tax year list now starts at your first year in the Portfolio export, so you can look back at earlier years; a year before 2025 uses the 2025 rules with that year's own TFSA and RRSP dollar limits
+- Taxes: each account in Lifetime contributions opens to the dated contributions and withdrawals behind its totals
+- Taxes: a taxable FHSA withdrawal now gives room back, first to cover any excess and then for later years, outside the $40,000 lifetime limit; qualifying withdrawals for a home don't
+- Taxes: an FHSA excess left at the end of a year now uses up the next year's room first
+
 ## 0.1.22 — 2026-12-25
 
 Version 0.1.21 → 0.1.22.

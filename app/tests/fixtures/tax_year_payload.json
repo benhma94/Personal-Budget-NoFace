@@ -97,11 +97,25 @@
     "through": "2026-12-31",
     "rows": [
       {"kind": "rrsp", "label": "RRSP", "contributed": 13000, "withdrawn": 0, "net": 13000,
-       "first_year": 2026, "count": 2, "limit": null, "left": null},
+       "first_year": 2026, "count": 2, "limit": null, "left": null,
+       "flows": [
+         {"date": "2026-02-15", "direction": "in", "amount": 5000, "source": "portfolio", "account": "RRSP|r1", "label": "RRSP (Portfolio export)"},
+         {"date": "2026-11-14", "direction": "in", "amount": 8000, "source": "portfolio", "account": "RRSP|r1", "label": "RRSP (Portfolio export)"}
+       ]},
       {"kind": "tfsa", "label": "TFSA", "contributed": 110000, "withdrawn": 10000, "net": 100000,
-       "first_year": 2015, "count": 4, "limit": null, "left": null},
+       "first_year": 2015, "count": 4, "limit": null, "left": null,
+       "flows": [
+         {"date": "2015-01-05", "direction": "in", "amount": 100000, "source": "portfolio", "account": "TFSA|t1", "label": "TFSA (Portfolio export)"},
+         {"date": "2020-06-01", "direction": "out", "amount": 6000, "source": "portfolio", "account": "TFSA|t1", "label": "TFSA (Portfolio export)"},
+         {"date": "2026-02-03", "direction": "in", "amount": 10000, "source": "portfolio", "account": "TFSA|t1", "label": "TFSA (Portfolio export)"},
+         {"date": "2026-09-18", "direction": "out", "amount": 4000, "source": "portfolio", "account": "TFSA|t1", "label": "TFSA (Portfolio export)"}
+       ]},
       {"kind": "fhsa", "label": "FHSA", "contributed": 16000, "withdrawn": 0, "net": 16000,
-       "first_year": 2025, "count": 2, "limit": 40000, "left": 24000}
+       "first_year": 2025, "count": 2, "limit": 40000, "left": 24000,
+       "flows": [
+         {"date": "2025-05-01", "direction": "in", "amount": 3000, "source": "portfolio", "account": "FHSA|f1", "label": "FHSA (Portfolio export)"},
+         {"date": "2026-04-01", "direction": "in", "amount": 13000, "source": "portfolio", "account": "FHSA|f1", "label": "FHSA (Portfolio export)"}
+       ]}
     ]
   },
   "needs_inputs": [],

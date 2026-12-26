@@ -50,7 +50,8 @@
 .view-tax-year .ty-flows-table td.ty-flow-source { white-space: normal; color: var(--color-muted); }
 .view-tax-year .ty-flows-none { margin: 0; }
 
-/* Lifetime contributions: all-time totals per account, under the room panel */
+/* Lifetime contributions: all-time totals per account, under the room panel,
+   with the transactions behind each row in .ty-flows disclosures (shared above) */
 .view-tax-year .ty-lifetime[aria-busy="true"] { opacity: .55; transition: opacity var(--dur-short) var(--ease-out); }
 .view-tax-year .ty-life-table th, .view-tax-year .ty-life-table td { vertical-align: top; }
 .view-tax-year .ty-life-table tbody th[scope="row"] { font-weight: 600; white-space: nowrap; }
