@@ -92,6 +92,8 @@
 /* Summary figures: tighter padding than the shared stat row so the seven
    figures do not leave as much empty space as they fill. */
 .view-portfolio .pf-summary > .nf-stat { padding: var(--space-sm) var(--space-md); }
+/* Value, gain and cost base open the holdings behind them (drill-drawer.js). */
+.view-portfolio .pf-drill { display: block; width: fit-content; }
 
 /* Up to 1300px: the three dollar figures (value, gain, cost base) share the
    first row in thirds and the four ratios share the second row in quarters,

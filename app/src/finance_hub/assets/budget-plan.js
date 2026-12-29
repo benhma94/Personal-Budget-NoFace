@@ -21,6 +21,11 @@ window.HubBudgetPlan = (() => {
   let scenarios = [];
   const RETIREMENT_STORAGE_KEY = 'financeHub.retirement.v3';
   const SIGNED_MONEY = new Intl.NumberFormat('en-CA', {style: 'currency', currency: 'CAD', maximumFractionDigits: 0, signDisplay: 'exceptZero'});
+  // Figures show a true zero as a dash; prose keeps $0.
+  const isZero = value => !(Math.abs(Number(value)) >= 0.005);
+  const moneyTotal = value => isZero(value) ? '—' : MONEY_TOTAL.format(value);
+  const signedTotal = value => isZero(value) ? '—' : SIGNED_MONEY.format(value);
+  const gridTotal = value => isZero(value) ? '—' : MONEY_INPUT.format(value);
 
   // This view owns its toast because journal.js keeps its helper private.
   function toast(message, ok) {
@@ -88,9 +93,9 @@ window.HubBudgetPlan = (() => {
   function updateSummary() {
     if (!plan) return;
     const {income, expenses, net} = computeSummary();
-    $('bp-total-income').textContent = MONEY_TOTAL.format(income);
-    $('bp-total-expenses').textContent = MONEY_TOTAL.format(-expenses);
-    $('bp-net').textContent = MONEY_TOTAL.format(net);
+    $('bp-total-income').textContent = moneyTotal(income);
+    $('bp-total-expenses').textContent = moneyTotal(-expenses);
+    $('bp-net').textContent = moneyTotal(net);
     $('bp-net').className = 'nf-stat-value ' + (net >= 0 ? 'good nf-gain' : 'bad nf-loss');
   }
 
@@ -102,7 +107,7 @@ window.HubBudgetPlan = (() => {
   function updateRowTotal(input) {
     const row = input.closest('tr');
     const totalCell = row && row.querySelector('.bp-total');
-    if (totalCell) totalCell.textContent = MONEY_INPUT.format(categoryTotal(input.dataset.category));
+    if (totalCell) totalCell.textContent = gridTotal(categoryTotal(input.dataset.category));
   }
 
   function hasUnsavedChanges() {
@@ -197,7 +202,7 @@ window.HubBudgetPlan = (() => {
       if (state.isInvalid) classes.push('invalid');
       return `<td class="bp-cell"><input type="text" inputmode="decimal" autocomplete="off" class="${classes.join(' ')}" data-category="${escapeHtml(category)}" data-month="${month}" value="${escapeHtml(value)}" title="${escapeHtml(state.isInvalid ? 'Enter a valid number.' : referenceTitle(category, month))}" aria-invalid="${state.isInvalid ? 'true' : 'false'}"></td>`;
     }).join('');
-    const total = `<td class="bp-total">${MONEY_INPUT.format(categoryTotal(category))}</td>`;
+    const total = `<td class="bp-total">${gridTotal(categoryTotal(category))}</td>`;
     return `<tr><th scope="row" class="bp-category">${escapeHtml(category)}</th>${cells}${total}</tr>`;
   }
 
@@ -214,19 +219,19 @@ window.HubBudgetPlan = (() => {
   function totalsRowHtml(label, categories, role) {
     if (!categories.length) return '';
     const cells = plan.months.map(month =>
-      `<td class="bp-month-total">${MONEY_INPUT.format(monthTotal(categories, month))}</td>`
+      `<td class="bp-month-total">${gridTotal(monthTotal(categories, month))}</td>`
     ).join('');
     const annual = categories.reduce((sum, category) => sum + categoryTotal(category), 0);
-    return `<tr class="bp-totals-row" data-role="${role}"><th scope="row" class="bp-category">${escapeHtml(label)}</th>${cells}<td class="bp-total">${MONEY_INPUT.format(annual)}</td></tr>`;
+    return `<tr class="bp-totals-row" data-role="${role}"><th scope="row" class="bp-category">${escapeHtml(label)}</th>${cells}<td class="bp-total">${gridTotal(annual)}</td></tr>`;
   }
 
   function netRowHtml() {
     const cells = plan.months.map(month => {
       const net = monthTotal(plan.income_categories, month) + monthTotal(plan.expense_categories, month);
-      return `<td class="bp-month-total ${net >= 0 ? 'good nf-gain' : 'bad nf-loss'}">${MONEY_INPUT.format(net)}</td>`;
+      return `<td class="bp-month-total ${net >= 0 ? 'good nf-gain' : 'bad nf-loss'}">${gridTotal(net)}</td>`;
     }).join('');
     const {net} = computeSummary();
-    return `<tr class="bp-totals-row bp-net-row" data-role="net"><th scope="row" class="bp-category">Net</th>${cells}<td class="bp-total ${net >= 0 ? 'good nf-gain' : 'bad nf-loss'}">${MONEY_INPUT.format(net)}</td></tr>`;
+    return `<tr class="bp-totals-row bp-net-row" data-role="net"><th scope="row" class="bp-category">Net</th>${cells}<td class="bp-total ${net >= 0 ? 'good nf-gain' : 'bad nf-loss'}">${gridTotal(net)}</td></tr>`;
   }
 
   function monthTotalsHtml() {
@@ -309,7 +314,7 @@ window.HubBudgetPlan = (() => {
   function renderImpact(data) {
     const changes = data.changes;
     const changed = Object.keys(budgetChanges()).length > 0;
-    $('bp-impact-savings').textContent = SIGNED_MONEY.format(changes.annual_savings_change);
+    $('bp-impact-savings').textContent = signedTotal(changes.annual_savings_change);
     $('bp-impact-savings').className = signedClass(changes.annual_savings_change);
     $('bp-impact-spending').textContent = data.carry_into_retirement
       ? `Retirement spending ${SIGNED_MONEY.format(changes.annual_spending_change)} a year`

@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from budget_dashboard.snapshot import invalidate_snapshot
 from budget_dashboard.workbook import (
     ASSET_ACCOUNTS,
     EXPENSE_CATEGORIES,
@@ -78,8 +79,8 @@ class BudgetPayloadCache:
         category = category.strip() if category else None
         account = account.strip() if account else None
         kind = kind.strip().casefold() if kind else None
-        if kind not in (None, "income", "expense", "investment"):
-            raise ValueError("kind must be income, expense, or investment")
+        if kind not in (None, "income", "expense", "investment", "operating"):
+            raise ValueError("kind must be income, expense, investment, or operating")
         search = q.strip().casefold() if q else ""
         with self._lock:
             self._refresh_if_needed()
@@ -117,9 +118,13 @@ class BudgetPayloadCache:
                 matches.append(row)
 
             matches.sort(key=lambda row: (row["date"], row["row_number"]), reverse=True)
+            # The drawer shows this beside the figure it opened from, so it
+            # sums every match, not only the page returned.
+            total_impact = round(sum(row["impact_cad"] for row in matches), 2)
             return {
                 "items": matches[offset:offset + limit],
                 "total": len(matches),
+                "total_impact": total_impact,
                 "limit": limit,
                 "offset": offset,
             }
@@ -127,6 +132,7 @@ class BudgetPayloadCache:
     def invalidate(self) -> None:
         with self._lock:
             self._mtime = None
+        invalidate_snapshot(self._workbook_path)
 
 
 def _impact(
@@ -141,6 +147,11 @@ def _impact(
             amount if debit == category else 0.0
         )
         return -signed if category in EXPENSE_CATEGORIES else signed
+    if kind == "operating":
+        # Operating surplus: income less spending, as on the Report card.
+        return _impact(transaction, category=None, account=None, kind="income") - _impact(
+            transaction, category=None, account=None, kind="expense"
+        )
     if kind is not None:
         if kind == "income":
             categories = INCOME_CATEGORIES
@@ -168,6 +179,8 @@ def _impact(
 
 
 def _matches_kind(transaction: dict[str, Any], kind: str) -> bool:
+    if kind == "operating":
+        return _matches_kind(transaction, "income") or _matches_kind(transaction, "expense")
     if kind == "income":
         categories = INCOME_CATEGORIES
     elif kind == "expense":

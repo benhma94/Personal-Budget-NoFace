@@ -5,6 +5,8 @@
 window.HubScenarios = (() => {
   const $ = id => document.getElementById(id);
   const SIGNED_MONEY = new Intl.NumberFormat('en-CA', {style: 'currency', currency: 'CAD', maximumFractionDigits: 0, signDisplay: 'exceptZero'});
+  // A true zero shows as a dash, like every other figure.
+  const signedMoney = value => !(Math.abs(Number(value)) >= 0.005) ? '—' : SIGNED_MONEY.format(value);
   let timer = null;
   let sequence = 0;
   let lastInputs = null;
@@ -59,14 +61,14 @@ window.HubScenarios = (() => {
     const rows = data.scenarios.map(row => {
       const name = escapeHtml(row.name);
       const actions = `<button type="button" class="nf-btn nf-btn--text nf-btn--sm" data-open-scenario="${name}">Open in Budget</button>` +
-        `<button type="button" class="nf-btn nf-btn--text nf-btn--sm nf-btn--danger" data-delete-scenario="${name}" aria-label="Delete scenario ${name}">Delete</button>`;
+        `<button type="button" class="nf-btn nf-btn--text nf-btn--sm nf-btn--danger nf-hold" data-delete-scenario="${name}" data-hold="delete" title="Hold to delete, or press twice" aria-label="Delete scenario ${name}">Delete</button>`;
       if (row.error) {
         return `<tr><th scope="row">${name}<span class="rt-scenario-actions">${actions}</span></th><td colspan="3" class="nf-warn">${escapeHtml(row.error)}</td></tr>`;
       }
       const savings = row.changes.annual_savings_change;
       const carry = row.carry_into_retirement ? '' : '<span class="nf-note rt-scenario-tag">pre-retirement only</span>';
       return `<tr><th scope="row">${name}${row.year ? ` <span class="nf-note">${row.year}</span>` : ''}${carry}<span class="rt-scenario-actions">${actions}</span></th>` +
-        `<td class="num">${signedSpan(SIGNED_MONEY.format(savings), savings)}</td>` +
+        `<td class="num">${signedSpan(signedMoney(savings), savings)}</td>` +
         `<td class="num">${pct(row.result.success_probability)}${successDelta(row.delta.success_probability)}</td>` +
         `<td class="num">${monthYear(row.result.ready_date)}${readyDelta(row.delta.ready_months)}</td></tr>`;
     }).join('');
@@ -103,7 +105,6 @@ window.HubScenarios = (() => {
   }
 
   async function remove(name) {
-    if (!confirm(`Delete the scenario “${name}”?`)) return;
     try {
       const response = await fetch('/api/scenarios/' + encodeURIComponent(name), {method: 'DELETE'});
       const data = await response.json().catch(() => ({}));
@@ -114,9 +115,13 @@ window.HubScenarios = (() => {
     }
   }
 
-  document.addEventListener('click', event => {
+  // Delete is hold-to-confirm (hold-confirm.js): it fires 'hold-confirm', not 'click'.
+  document.addEventListener('hold-confirm', event => {
     const del = event.target.closest('[data-delete-scenario]');
-    if (del) { remove(del.dataset.deleteScenario); return; }
+    if (del) remove(del.dataset.deleteScenario);
+  });
+
+  document.addEventListener('click', event => {
     const open = event.target.closest('[data-open-scenario]');
     if (open) {
       sessionStorage.setItem('financeHub.openScenario', open.dataset.openScenario);

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.24 — 2026-12-29
+
+Version 0.1.23 → 0.1.24.
+
+- Portfolio: Refresh is faster; fund allocations come in a few batched requests and are kept for 7 days, and only the missing price days are downloaded
+- Budget workbook is read once per change of the file, so Report, Budget and Journal open faster after a post
+- One "as of" date in the top bar now sets the date for Report, Portfolio, Retirement and Taxes
+- Report, Taxes, Retirement and Portfolio: click a figure to open the rows behind it
+- Journal: entries are checked as you type them
+- Journal: review with the keyboard (J and K to move, Enter to confirm, 1 to 9 to pick a category), select several rows at once, and follow the steps on a linked step bar
+- Ctrl+K opens a command bar on any tab to jump to a tab, an account or a transaction search
+- Actions that can't be undone, like deleting a row or posting to the workbook, now use hold to confirm instead of a pop-up; deleting a learned rule now asks too
+- True zero amounts show as a dash on every tab
+- Small motion touches: empty states settle in and finishing the review queue gets a short burst; all of it is off under reduced motion
+
 ## 0.1.23 — 2026-12-26
 
 Version 0.1.22 → 0.1.23.

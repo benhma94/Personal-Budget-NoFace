@@ -344,3 +344,115 @@ def test_benchmark_prices_use_the_fallbacks_total_return_series():
     # _Primary has no total-return method, so routing falls through to the fallback.
     assert _fetch_blend_prices([("XIC.TO", 1.0)], chain, day, day)["XIC.TO"].iloc[0] == 4.0
     assert chain.get_prices(["XIC.TO"], day, day).iloc[0, 0] == 5.0
+
+
+class _TableLD(FakeLD):
+    """Single-RIC histories served from a table; records each request."""
+
+    def __init__(self, table):
+        super().__init__()
+        self.table = table
+
+    def get_history(self, **kwargs):
+        self.history_calls.append(kwargs)
+        universe = kwargs["universe"]
+        rics = [universe] if isinstance(universe, str) else list(universe)
+        start, end = pd.Timestamp(kwargs["start"]), pd.Timestamp(kwargs["end"])
+        windows = {r: self.table[r][(self.table[r].index >= start) & (self.table[r].index <= end)] for r in rics}
+        if len(rics) == 1:
+            return pd.DataFrame({"TRDPRC_1": windows[rics[0]]})
+        columns = pd.MultiIndex.from_tuples([(r, "TRDPRC_1") for r in rics])
+        frame = pd.concat([windows[r] for r in rics], axis=1)
+        frame.columns = columns
+        return frame
+
+    def get_data(self, universe, fields, parameters=None):
+        self.data_calls.append((universe, fields, parameters))
+        rics = [universe] if isinstance(universe, str) else list(universe)
+        return pd.DataFrame([
+            {"Instrument": r, "Company Common Name": r, "Asset Category Description": "Ordinary Share",
+             "Currency": "CAD"}
+            for r in rics
+        ])
+
+
+@pytest.mark.parametrize("rewritten", [False, True])
+def test_stale_lseg_cache_fetches_only_the_newest_closes(tmp_path, monkeypatch, rewritten):
+    days = pd.bdate_range("2025-01-01", "2026-01-30")
+    table = {r: pd.Series(range(len(days)), index=days, dtype=float) + 10 for r in ["A.TO", "B.TO"]}
+    fake_ld = _TableLD(table)
+    source, cache = _source_with_cache(tmp_path, monkeypatch, fake_ld)
+    for ric, series in table.items():
+        cache.put_prices(ric, series[series.index <= "2026-01-20"], "CAD", provider="lseg")
+    if rewritten:
+        fake_ld.table = {r: s / 2 for r, s in table.items()}
+
+    df = source.get_prices(["A.TO", "B.TO"], date(2025, 1, 1), date(2026, 1, 30))
+
+    starts = [pd.Timestamp(c["start"]) for c in fake_ld.history_calls]
+    assert starts[0] == pd.Timestamp("2026-01-13")  # the tail, for both RICs in one request
+    if rewritten:
+        assert starts[1:] == [pd.Timestamp("2025-01-01")]  # then the full range
+        assert df["A.TO"].iloc[0] == 5.0
+    else:
+        assert len(starts) == 1
+        assert df["A.TO"].tolist() == table["A.TO"].tolist()
+
+
+class _BatchFundLD(FakeLD):
+    """Allocation rows for each listed RIC that is a fund; nothing for the rest."""
+
+    def __init__(self, funds):
+        super().__init__()
+        self.funds = funds
+
+    def get_data(self, universe, fields, parameters=None):
+        self.data_calls.append((universe, fields, parameters))
+        rics = [r for r in ([universe] if isinstance(universe, str) else universe) if r in self.funds]
+        name = {"TR.FundCountryAllocation": "CANADA", "TR.FundIndustrySectorAllocation": "ENERGY",
+                "TR.FundAssetAllocation": "EQUITY"}[fields[0]]
+        return pd.DataFrame({
+            "Instrument": rics, "Allocation % of TNA": [100.0] * len(rics),
+            "Allocation Name": [name] * len(rics),
+        })
+
+
+def _fund_source(tmp_path, monkeypatch, ld, **kwargs):
+    from portfolio_tracker.data.cache import Cache
+
+    monkeypatch.setenv("LSEG_APP_KEY", "test-key")
+    return LSEGDataSource(
+        identifiers=IdentifierMap(), cache=Cache(tmp_path / "c.sqlite"), ld_module=ld, **kwargs,
+    )
+
+
+def test_fund_snapshots_are_prefetched_in_one_request_per_allocation(tmp_path, monkeypatch):
+    ld = _BatchFundLD({"AAA.TO", "BBB.TO"})
+    source = _fund_source(tmp_path, monkeypatch, ld)
+    source.prefetch_fund_snapshots(["AAA.TO", "BBB.TO", "STOCK.TO"])
+    assert len(ld.data_calls) == 3
+    snapshot = source.get_fund_snapshot("BBB.TO")
+    assert snapshot.geography == {"Canada": 1.0}
+    assert snapshot.asset_class == {"Equity": 1.0}
+    assert snapshot.sources == {"geography": "lseg", "sector": "lseg", "asset_class": "lseg"}
+    with pytest.raises(KeyError, match="cached miss"):
+        source.get_fund_snapshot("STOCK.TO")
+    source.prefetch_fund_snapshots(["AAA.TO", "BBB.TO", "STOCK.TO"])
+    assert len(ld.data_calls) == 3  # served from the cache, misses included
+
+
+def test_fund_snapshot_is_reused_for_the_classification_ttl(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    ld = _BatchFundLD({"AAA.TO"})
+    source = _fund_source(tmp_path, monkeypatch, ld, classification_ttl_days=7)
+    source.prefetch_fund_snapshots(["AAA.TO", "BBB.TO"])
+    payload = source.cache.get_fund_snapshot("AAA.TO")[1]
+
+    source.cache.put_fund_snapshot("AAA.TO", payload, datetime.now() - timedelta(days=6))
+    source.get_fund_snapshot("AAA.TO")
+    assert len(ld.data_calls) == 3
+
+    source.cache.put_fund_snapshot("AAA.TO", payload, datetime.now() - timedelta(days=8))
+    source.get_fund_snapshot("AAA.TO")
+    assert len(ld.data_calls) == 6  # stale: one request per allocation again

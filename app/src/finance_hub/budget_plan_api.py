@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from openpyxl import load_workbook
+
+from budget_dashboard.snapshot import invalidate_snapshot, load_snapshot
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from budget_dashboard.workbook import (
@@ -102,7 +104,7 @@ def _load_budget_plan_source(path: Path) -> Any:
     This is the expensive part -- a full Journal parse -- so it's the part
     BudgetPlanSourceCache caches.
     """
-    workbook = load_workbook(path, read_only=True, data_only=True)
+    workbook = load_snapshot(path)  # the same read the Report payload uses
     missing = {"Journal", "Budget"}.difference(workbook.sheetnames)
     if missing:
         workbook.close()
@@ -131,6 +133,7 @@ class BudgetPlanSourceCache:
     def invalidate(self) -> None:
         with self._lock:
             self._mtime = None
+        invalidate_snapshot(self._workbook_path)
 
     def get(self) -> Any:
         with self._lock:

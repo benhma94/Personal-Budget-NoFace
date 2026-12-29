@@ -189,3 +189,64 @@ def test_confirming_one_row_reguesses_the_rest(app):
     other = app.list_transactions(status="new")[0]
     assert other["category"] == "Food"
     assert other["suggest_source"] in ("history", "rule")
+
+
+# ------------------------------------------------- ranked picks (keyboard) --
+
+def test_ranked_starts_with_the_guess_then_other_past_categories():
+    rows = ([_row("ONLINE STORE*AB12", -24.99 - i, "Shopping") for i in range(4)]
+            + [_row("ONLINE STORE*EF56", -640.00, "Other"),
+               _row("CORNER CAFE", -6.25, "Food"), _row("CORNER CAFE", -7.10, "Food"),
+               _row("METRO TRANSIT", -3.35, "Transit")])
+    model = cz.Categorizer.train(rows, today=TODAY)
+    ranked = model.ranked("ONLINE STORE*GH78", -28.40, "Primary Checking", "2026-12-06")
+    guess = model.predict("ONLINE STORE*GH78", -28.40, "Primary Checking", "2026-12-06")
+    assert ranked[0] == {"category": guess.category, "source": guess.source,
+                         "confidence": guess.confidence}
+    assert [r["category"] for r in ranked[:2]] == ["Shopping", "Other"]
+    assert ranked[1]["source"] == "history" and ranked[1]["confidence"] is None
+    # Every category the owner has used is offered once, none twice.
+    names = [r["category"] for r in ranked]
+    assert sorted(names) == ["Food", "Other", "Shopping", "Transit"]
+
+
+def test_ranked_never_offers_more_than_the_limit():
+    rows = [_row(f"MERCHANT {chr(65 + i)}{chr(65 + i)}", -10.0 - i, f"Cat {i}") for i in range(12)]
+    model = cz.Categorizer.train(rows, today=TODAY)
+    ranked = model.ranked("NEW PLACE", -5.0, "Primary Checking", "2026-12-01", limit=9)
+    assert len(ranked) == 9
+    assert len({r["category"] for r in ranked}) == 9
+    assert all(r["source"] == "common" for r in ranked)
+
+
+def test_ranked_is_empty_before_anything_is_reviewed():
+    model = cz.Categorizer.train([], today=TODAY)
+    assert model.ranked("ANYTHING", -5.0, "Primary Checking", "2026-12-01") == []
+
+
+def test_ranked_puts_a_matching_rule_ahead_of_the_common_categories():
+    rows = [_row("METRO TRANSIT", -3.35, "Transit") for _ in range(3)] + [_row("CORNER CAFE", -6.0, "Food")]
+    rules = [{"id": 1, "pattern": "HARBOUR BISTRO", "match_type": "contains", "category": "Food", "note": ""}]
+    model = cz.Categorizer.train(rows, today=TODAY)
+    ranked = model.ranked("HARBOUR BISTRO", -38.0, "Primary Checking", "2026-12-06", rules)
+    assert ranked[0]["category"] == "Food"
+    assert ranked[0]["confidence"] is not None
+    assert [r["category"] for r in ranked] == ["Food", "Transit"]
+
+
+def test_app_candidates_rank_one_row_and_check_the_limit(app):
+    rows = _import(app, [(f"2026-11-{d:02d}", "EXAMPLE MARKET #1042", -50 - d) for d in range(1, 5)]
+                   + [("2026-11-07", "METRO TRANSIT 552", -3.35)])
+    app.categorize([r["fingerprint"] for r in rows["rows"] if "MARKET" in r["description"]], "Food", "")
+    app.categorize([r["fingerprint"] for r in rows["rows"] if "TRANSIT" in r["description"]], "Transit", "")
+    fresh = _import(app, [("2026-12-04", "EXAMPLE MARKET #2210", -58.0)])
+    fp = fresh["rows"][0]["fingerprint"]
+    result = app.candidates(fp)
+    assert result["fingerprint"] == fp
+    assert [c["category"] for c in result["candidates"]] == ["Food", "Transit"]
+    assert result["candidates"][0]["confidence"] == app.store.get_transaction(fp)["confidence"]
+    assert len(app.candidates(fp, limit=1)["candidates"]) == 1
+    with pytest.raises(ValueError):
+        app.candidates(fp, limit=10)
+    with pytest.raises(ValueError, match="no longer in the journal"):
+        app.candidates("no-such-row")

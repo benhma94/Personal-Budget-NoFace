@@ -4,7 +4,6 @@
  * draft of the whole inputs object, so switching years while it is open
  * keeps what was typed for each year until Save or Cancel. */
 window.HubTaxYear = (() => {
-  const YEAR_KEY = 'noface.taxYear';
   const KINDS = ['rrsp', 'tfsa', 'fhsa'];
   const KIND_LABELS = {rrsp: 'RRSP', tfsa: 'TFSA', fhsa: 'FHSA'};
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -27,10 +26,16 @@ window.HubTaxYear = (() => {
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  function money(value) {
+  // In prose: "$0 left". Missing values still show a dash.
+  function moneyText(value) {
     if (value == null || !Number.isFinite(Number(value))) return '—';
     const number = Number(value);
     return (Number.isInteger(Math.round(number * 100) / 100) ? WHOLE : CENTS).format(number);
+  }
+
+  // As a figure, a true zero shows as a dash, like a missing value.
+  function money(value) {
+    return Math.abs(Number(value)) >= 0.005 ? moneyText(value) : '—';
   }
 
   // "2026-12-24" -> "Dec 24, 2026", read as a calendar date (no time zone).
@@ -59,20 +64,25 @@ window.HubTaxYear = (() => {
   }
 
   // ------------------------------------------------------- year choice --
-  function storedYear() {
-    const value = Number(localStorage.getItem(YEAR_KEY));
-    return Number.isInteger(value) ? value : null;
+  // The tax year of the top bar's "as of" date, or the last year offered
+  // before it; the first year offered when the date is before all of them.
+  function asOfYear() {
+    return window.HubAsOf ? Number(window.HubAsOf.get().slice(0, 4)) : thisYear();
   }
 
   function preferredYear(available) {
     const list = (available || []).map(Number).filter(Number.isInteger);
     if (!list.length) return null;
-    const stored = storedYear();
-    if (stored != null && list.includes(stored)) return stored;
-    const now = thisYear();
-    if (list.includes(now)) return now;
-    const earlier = list.filter(y => y <= now);
-    return earlier.length ? Math.max(...earlier) : null;
+    const wanted = asOfYear();
+    if (list.includes(wanted)) return wanted;
+    const earlier = list.filter(y => y <= wanted);
+    return earlier.length ? Math.max(...earlier) : Math.min(...list);
+  }
+
+  // A year picked here is an override until the top-bar date changes.
+  function drawAsOfFollow() {
+    const wanted = preferredYear(years);
+    $('ty-asof-follow').hidden = wanted == null || year == null || wanted === year;
   }
 
   // ------------------------------------------------------------ loading --
@@ -177,7 +187,7 @@ window.HubTaxYear = (() => {
     // One option per year from the first Portfolio year, in the payload's order.
     $('ty-year').innerHTML = list.map(value =>
       `<option value="${esc(value)}"${value === year ? ' selected' : ''}>${esc(value)}</option>`
-    ).join('');
+    ).join('');    drawAsOfFollow();
   }
 
   function drawStatus(data) {
@@ -203,7 +213,12 @@ window.HubTaxYear = (() => {
         if (detail === 'Enter your room') detail = '';
       } else {
         const text = stat.unit === 'date' ? (stat.value ? isoDate(stat.value) : '—') : money(stat.value);
-        value = `<span class="nf-stat-value${warn ? ' nf-warn' : ''}">${esc(text)}</span>`;
+        // Room left opens the contributions and withdrawals behind it.
+        const kind = /^(rrsp|tfsa|fhsa)_left$/.exec(stat.key || '');
+        const figure = kind
+          ? `<button type="button" class="nf-drill" data-ty-drill="${esc(kind[1])}" aria-label="${esc(`${stat.label} ${text}: show the transactions counted`)}">${esc(text)}</button>`
+          : esc(text);
+        value = `<span class="nf-stat-value${warn ? ' nf-warn' : ''}">${figure}</span>`;
       }
       return `<div class="nf-stat" data-stat="${esc(stat.key)}"><span class="nf-stat-label">${esc(stat.label)}</span>${value}${detail ? `<span class="nf-stat-note${warn ? ' nf-warn' : ''}">${esc(detail)}</span>` : ''}</div>`;
     }).join('');
@@ -233,9 +248,9 @@ window.HubTaxYear = (() => {
     if (account.room_note) room += `<span class="ty-cell-note">${esc(account.room_note)}</span>`;
     const check = account.check;
     if (check && Number(check.differs_by)) {
-      room += `<span class="ty-cell-note">Your history gives ${esc(money(check.room))}, ${esc(money(Math.abs(Number(check.differs_by))))} different</span>`;
+      room += `<span class="ty-cell-note">Your history gives ${esc(moneyText(check.room))}, ${esc(moneyText(Math.abs(Number(check.differs_by))))} different</span>`;
     }
-    const withdrawn = account.withdrawn == null ? '—' : (Number(account.withdrawn) === 0 ? 'None' : money(account.withdrawn));
+    const withdrawn = money(account.withdrawn);
     const left = needsInput
       ? enterButton(account.kind)
       : `<span class="ty-figure${over ? ' nf-warn' : ''}">${esc(money(account.left))}</span>`;
@@ -277,6 +292,51 @@ window.HubTaxYear = (() => {
     </details>`;
   }
 
+  // The drawer for one account's room left: every flow counted this year,
+  // their totals (which are the account's own Contributed and Withdrawn),
+  // and the room less what was contributed.
+  function openRoomDrill(kind) {
+    const account = ((payload && payload.accounts) || []).find(item => item.kind === kind);
+    if (!account || !window.HubDrill) return;
+    const name = account.label || KIND_LABELS[kind] || kind;
+    const flows = account.flows || [];
+    const labels = {};
+    (account.sources || []).forEach(source => { labels[source.account] = source.label; });
+    const sum = direction => flows.filter(flow => flow.direction === direction)
+      .reduce((total, flow) => total + Number(flow.amount || 0), 0);
+    const totals = [['Contributed', '', '', moneyText(sum('in'))]];
+    if (sum('out')) totals.push(['Withdrawn', '', '', moneyText(sum('out'))]);
+    const sections = [{
+      heading: 'Transactions counted',
+      columns: [{label: 'Date'}, {label: 'Type'}, {label: 'From'}, {label: 'Amount', num: true}],
+      rows: flows.map(flow => [isoDate(flow.date), flow.direction === 'out' ? 'Withdrawal' : 'Contribution',
+        labels[flow.account] || flow.account || '', moneyText(flow.amount)]),
+      totals,
+      empty: `No transactions count toward ${name} room for ${payload.year}.`,
+    }];
+    // Shown only when it adds up, so the drawer never states a sum the
+    // figure doesn't follow (FHSA's lifetime cap can set left lower).
+    const addsUp = account.room != null && account.left != null
+      && Math.abs(Number(account.room) - Number(account.contributed || 0) - Number(account.left)) < 0.005;
+    if (addsUp) {
+      sections.push({
+        heading: 'Room left',
+        columns: [{label: 'Step'}, {label: 'Amount', num: true}],
+        rows: [[`Room for ${payload.year}`, moneyText(account.room)], ['Less contributed', moneyText(-Number(account.contributed || 0))]],
+        totals: [['Left', moneyText(account.left)]],
+      });
+    }
+    const notes = [];
+    if (kind === 'tfsa' && account.withdrawn) notes.push(`${moneyText(account.withdrawn)} withdrawn comes back as room on Jan 1.`);
+    if (account.rule) notes.push(account.rule);
+    window.HubDrill.open({
+      title: `${name} room left`,
+      summary: `${payload.year} · ${flows.length} transaction${flows.length === 1 ? '' : 's'} counted`,
+      sections,
+      note: notes.join(' '),
+    });
+  }
+
   function drawRoom(data) {
     const accounts = data.accounts || [];
     const open = new Set([...document.querySelectorAll('#ty-room-body details[open]')].map(node => node.dataset.kind));
@@ -306,12 +366,12 @@ window.HubTaxYear = (() => {
   function lifetimeRow(row) {
     const name = row.label || KIND_LABELS[row.kind] || row.kind;
     const since = row.first_year != null ? `<span class="ty-cell-note ty-life-since">Since ${esc(row.first_year)}</span>` : '';
-    const withdrawn = Number(row.withdrawn) === 0 ? 'None' : money(row.withdrawn);
+    const withdrawn = money(row.withdrawn);
     let limit;
     if (row.limit == null) {
       limit = '<span class="ty-figure ty-life-none">No lifetime limit</span>';
     } else {
-      limit = `<span class="ty-figure">${esc(money(row.limit))}</span><span class="ty-cell-note">${esc(money(row.left))} left</span>`;
+      limit = `<span class="ty-figure">${esc(money(row.limit))}</span><span class="ty-cell-note">${esc(moneyText(row.left))} left</span>`;
     }
     return `<tr data-kind="${esc(row.kind)}">
       <th scope="row">${esc(name)}${since}</th>
@@ -605,15 +665,21 @@ window.HubTaxYear = (() => {
     $('ty-year').addEventListener('change', event => {
       const chosen = Number(event.target.value);
       if (!Number.isFinite(chosen)) return;
-      localStorage.setItem(YEAR_KEY, String(chosen));
       if (chosen === year && payload && payload.year === chosen) return;
       load(chosen);
+    });
+    $('ty-asof-follow').addEventListener('click', () => {
+      const wanted = preferredYear(years);
+      if (wanted != null) load(wanted);
+      $('ty-year').focus();
     });
     $('ty-edit').addEventListener('click', () => openForm());
     $('ty-retry').addEventListener('click', () => load(year, {first: !years}));
     document.querySelector('.view-tax-year').addEventListener('click', event => {
       const button = event.target.closest('[data-enter-room]');
       if (button) openForm(button.dataset.enterRoom || null);
+      const drill = event.target.closest('[data-ty-drill]');
+      if (drill) openRoomDrill(drill.dataset.tyDrill);
     });
     const element = $('ty-form');
     element.addEventListener('input', onFormInput);
@@ -627,9 +693,11 @@ window.HubTaxYear = (() => {
     });
   }
 
+  // Each visit starts from the top bar's "as of" date.
   function init() {
     if (!wired) wire();
-    if (years) load(year);
+    const wanted = years ? preferredYear(years) : null;
+    if (wanted != null) load(wanted);
     else load(null, {first: true});
   }
 

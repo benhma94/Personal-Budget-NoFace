@@ -33,6 +33,17 @@
     else if (view === 'tax-year') window.HubTaxYear.init();
   }
 
+  // A new "as of" date redraws the open tab if it follows that date; the
+  // others pick it up the next time they open (each init() reads it).
+  const FOLLOWS_AS_OF = {
+    'budget': () => window.HubBudget, 'portfolio': () => window.HubPortfolio,
+    'retirement': () => window.HubRetirement, 'tax-year': () => window.HubTaxYear,
+  };
+  document.addEventListener('noface:asof', () => {
+    const controller = FOLLOWS_AS_OF[activeView] && FOLLOWS_AS_OF[activeView]();
+    if (controller) controller.init();
+  });
+
   function canLeaveBudgetPlan(nextView) {
     if (activeView !== 'budget-plan' || nextView === 'budget-plan') return true;
     const controller = window.HubBudgetPlan;

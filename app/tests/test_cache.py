@@ -119,3 +119,59 @@ def test_provider_miss_round_trip_and_expiry(cache):
     assert not cache.is_miss("lseg", "metadata", "AAPL", max_age_days=7)
     cache.put_miss("lseg", "price", "OLD", recorded_at=datetime.now() - timedelta(days=8))
     assert not cache.is_miss("lseg", "price", "OLD", max_age_days=7)
+
+
+# ----- tail-only refresh -----
+
+def _closes(days, values):
+    return pd.Series(values, index=pd.to_datetime(days), dtype=float)
+
+
+def test_merge_tail_joins_matching_history():
+    from portfolio_tracker.data.cache import merge_tail
+
+    head = _closes(["2026-01-02", "2026-01-05", "2026-01-06"], [10.0, 11.0, 12.0])
+    tail = _closes(["2026-01-05", "2026-01-06", "2026-01-07"], [11.0, 12.0, 13.0])
+    merged = merge_tail(head, tail)
+    assert merged.tolist() == [10.0, 11.0, 12.0, 13.0]
+    assert merged.index.is_monotonic_increasing
+
+
+def test_merge_tail_refuses_rewritten_history():
+    from portfolio_tracker.data.cache import merge_tail
+
+    head = _closes(["2026-01-05", "2026-01-06"], [100.0, 102.0])
+    split = _closes(["2026-01-05", "2026-01-06", "2026-01-07"], [50.0, 51.0, 52.0])  # 2-for-1 split
+    assert merge_tail(head, split) is None
+
+
+def test_merge_tail_refuses_a_tail_with_no_shared_day_or_no_data():
+    from portfolio_tracker.data.cache import merge_tail
+
+    head = _closes(["2026-01-05"], [10.0])
+    assert merge_tail(head, _closes(["2026-01-07"], [11.0])) is None
+    assert merge_tail(head, pd.Series(dtype=float)) is None
+
+
+def test_merge_tail_allows_rounding_noise():
+    from portfolio_tracker.data.cache import merge_tail
+
+    head = _closes(["2026-01-05"], [10.0])
+    tail = _closes(["2026-01-05", "2026-01-06"], [10.0001, 10.5])
+    assert merge_tail(head, tail).tolist() == [10.0001, 10.5]  # the fresh close wins
+
+
+def test_price_head_returns_a_stale_series_that_starts_on_time(tmp_path):
+    from datetime import date
+
+    from portfolio_tracker.data.cache import Cache, tail_start
+
+    cache = Cache(tmp_path / "c.sqlite")
+    cache.put_prices("AAA", _closes(["2026-01-02", "2026-01-05"], [1.0, 2.0]), currency="CAD")
+    start, end = date(2026, 1, 1), date(2026, 1, 30)
+    assert cache.get_prices("AAA", start, end, max_edge_gap_days=7, max_trailing_gap_days=3) is None
+    head = cache.get_price_head("AAA", start, end, max_edge_gap_days=7)
+    assert head.tolist() == [1.0, 2.0]
+    assert tail_start(head, start) == date(2026, 1, 1)  # never before the requested start
+    assert cache.get_price_head("AAA", date(2025, 12, 1), end, max_edge_gap_days=7) is None
+    assert cache.get_price_head("ZZZ", start, end) is None

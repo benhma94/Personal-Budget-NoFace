@@ -3,7 +3,9 @@
 Caching strategy:
 - Past-date prices/FX never expire (market close is immutable).
 - A cached series whose last close is more than MAX_TRAILING_GAP_DAYS before
-  the requested end is refetched, so recent closes are picked up.
+  the requested end has only its newest days fetched, with a short overlap
+  that must match the cache; a mismatch (split, dividend adjustment) refetches
+  the full range.
 - Classifications expire per `classification_ttl_days`.
 """
 from __future__ import annotations
@@ -16,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from portfolio_tracker.data.base import DataSource, FundSnapshot
-from portfolio_tracker.data.cache import MAX_TRAILING_GAP_DAYS, Cache
+from portfolio_tracker.data.cache import MAX_TRAILING_GAP_DAYS, Cache, merge_tail, tail_start
 
 
 class YahooDataSource(DataSource):
@@ -46,29 +48,46 @@ class YahooDataSource(DataSource):
         also adjusts it for dividends. The two are cached under separate keys."""
         results = {}
         to_fetch = []
+        heads = {}
 
         for t in tickers:
+            if not self.cache:
+                to_fetch.append(t)
+                continue
             cached = self.cache.get_prices(
                 t, start, end, provider=cache_key, max_edge_gap_days=7,
                 max_trailing_gap_days=MAX_TRAILING_GAP_DAYS,
-            ) if self.cache else None
+            )
             if cached is not None:
                 results[t] = cached
+                continue
+            head = self.cache.get_price_head(t, start, end, provider=cache_key, max_edge_gap_days=7)
+            if head is not None:
+                heads[t] = head
             else:
                 to_fetch.append(t)
 
-        if to_fetch:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                df = self._yf.download(
-                    to_fetch,
-                    start=start,
-                    end=end + timedelta(days=1),
-                    auto_adjust=auto_adjust,
-                    progress=False,
-                    group_by="ticker",
-                )
+        if heads:
+            # Only the newest closes are missing: fetch from just before the
+            # oldest last-cached close, so every ticker overlaps its cache.
+            first = min(tail_start(head, start) for head in heads.values())
+            df = self._download(list(heads), first, end, auto_adjust)
+            fresh = {}
+            for t, head in heads.items():
+                tail = self._extract_close(df, t)
+                merged = merge_tail(head, tail)
+                if merged is None:
+                    to_fetch.append(t)  # history was rewritten, or nothing came back
+                    continue
+                fresh[t] = tail
+                results[t] = merged
+            if fresh:
+                self.prefetch_classifications(list(fresh))
+                for t, series in fresh.items():
+                    self.cache.put_prices(t, series, currency=self._get_currency(t), provider=cache_key)
 
+        if to_fetch:
+            df = self._download(to_fetch, start, end, auto_adjust)
             fetched = {t: self._extract_close(df, t) for t in to_fetch}
             fetched = {t: s for t, s in fetched.items() if not s.empty}
             if self.cache:
@@ -79,6 +98,18 @@ class YahooDataSource(DataSource):
 
         # Tickers Yahoo has no data for are left out; callers check for them.
         return pd.DataFrame({t: results[t] for t in tickers if t in results})
+
+    def _download(self, tickers, start, end, auto_adjust):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return self._yf.download(
+                tickers,
+                start=start,
+                end=end + timedelta(days=1),
+                auto_adjust=auto_adjust,
+                progress=False,
+                group_by="ticker",
+            )
 
     @staticmethod
     def _extract_close(df: pd.DataFrame, ticker: str) -> pd.Series:

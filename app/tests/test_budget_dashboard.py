@@ -123,6 +123,12 @@ def test_transaction_query_filters_pages_and_calculates_dashboard_impact(tmp_pat
     assert income["total"] == 1
     assert income["items"][0]["impact_cad"] == 1000
 
+    surplus = cache.query_transactions(kind="operating", start="2026-01-01", end="2026-01-31", limit=1)
+    january = cache.get()["monthly"]["2026-01"]
+    assert len(surplus["items"]) == 1
+    assert surplus["total_impact"] == pytest.approx(january["surplus"])
+    assert income["total_impact"] == pytest.approx(january["income"])
+
     second_page = cache.query_transactions(limit=2, offset=2)
     assert second_page["limit"] == 2
     assert second_page["offset"] == 2
@@ -137,6 +143,7 @@ def test_transaction_query_filters_pages_and_calculates_dashboard_impact(tmp_pat
         {"limit": 0},
         {"limit": 501},
         {"offset": -1},
+        {"kind": "transfers"},
     ],
 )
 def test_transaction_query_rejects_invalid_filters(tmp_path, kwargs):

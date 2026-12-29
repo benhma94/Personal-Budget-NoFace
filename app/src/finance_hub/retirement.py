@@ -55,12 +55,23 @@ def build_retirement_defaults(
     portfolio_document: dict[str, Any] | None,
     *,
     portfolio_stale_days: float | None = None,
+    as_of: date | None = None,
 ) -> dict[str, Any]:
-    """Combine live budget data and the cached portfolio into UI defaults."""
+    """Combine live budget data and the cached portfolio into UI defaults.
+
+    ``as_of`` is the top bar's "as of" date. Before the newest data it moves
+    the budget figures to the last month on or before it (the whole month,
+    as Report shows it) and the starting portfolio to the last daily value
+    on or before it. The account mix and the plan's start stay the newest.
+    """
     latest_period = str(budget_payload["latest_period"])
     latest_transaction_date = date.fromisoformat(
         str(budget_payload["latest_transaction_date"])
     )
+    as_of_applied = False
+    if as_of is not None and as_of < latest_transaction_date:
+        latest_period, latest_transaction_date = _budget_as_of(budget_payload, as_of)
+        as_of_applied = True
     ytd_spending = float(budget_payload["ytd"][latest_period]["spending"])
     ytd_income = float(budget_payload["ytd"][latest_period]["income"])
     elapsed_days = (latest_transaction_date - date(latest_transaction_date.year, 1, 1)).days + 1
@@ -79,6 +90,7 @@ def build_retirement_defaults(
     portfolio_payload = portfolio_document.get("payload") if portfolio_document else None
     starting_portfolio = None
     portfolio_as_of = None
+    latest_portfolio_as_of = None
     historical_return = None
     historical_return_annualized = False
     annual_volatility = DEFAULT_VOLATILITY
@@ -123,6 +135,11 @@ def build_retirement_defaults(
         raw_value = portfolio_payload.get("total_value_cad")
         starting_portfolio = float(raw_value) if raw_value is not None else None
         portfolio_as_of = portfolio_payload.get("as_of_date")
+        latest_portfolio_as_of = portfolio_as_of
+        latest_total = starting_portfolio
+        if as_of is not None and portfolio_as_of and as_of.isoformat() < str(portfolio_as_of):
+            as_of_applied = True
+            starting_portfolio, portfolio_as_of = _portfolio_value_on(portfolio_payload, as_of)
         for row in portfolio_payload.get("performance", []):
             if str(row.get("Horizon", "")).casefold() != "since-inception":
                 continue
@@ -159,18 +176,18 @@ def build_retirement_defaults(
         tax_exempt_portfolio = {
             "tfsa_value": tfsa_value,
             "tfsa_share_of_portfolio": (
-                tfsa_value / starting_portfolio
-                if starting_portfolio is not None and starting_portfolio > 0 else None
+                tfsa_value / latest_total
+                if latest_total is not None and latest_total > 0 else None
             ),
             "non_registered_cost_base": non_registered_cost_base,
             "non_registered_share_of_portfolio": (
-                non_registered_cost_base / starting_portfolio
-                if starting_portfolio is not None and starting_portfolio > 0 else None
+                non_registered_cost_base / latest_total
+                if latest_total is not None and latest_total > 0 else None
             ),
             "total_value": tax_exempt_total,
             "share_of_portfolio": (
-                tax_exempt_total / starting_portfolio
-                if starting_portfolio is not None and starting_portfolio > 0 else None
+                tax_exempt_total / latest_total
+                if latest_total is not None and latest_total > 0 else None
             ),
         }
 
@@ -182,7 +199,9 @@ def build_retirement_defaults(
             "nominal_return": DEFAULT_NOMINAL_RETURN,
             "inflation_rate": DEFAULT_INFLATION_RATE,
             "effective_tax_rate": DEFAULT_EFFECTIVE_TAX_RATE,
-            "retirement_start_date": portfolio_as_of or date.today().isoformat(),
+            "retirement_start_date": (
+                latest_portfolio_as_of or date.today().isoformat()
+            ),
             "annual_contribution": annual_contribution,
             "annual_volatility": annual_volatility,
             "date_of_birth": None,
@@ -198,6 +217,7 @@ def build_retirement_defaults(
             },
         },
         "sources": {
+            "as_of": as_of.isoformat() if as_of_applied and as_of else None,
             "budget_as_of": latest_transaction_date.isoformat(),
             "latest_period": latest_period,
             "ytd_spending": ytd_spending,
@@ -245,6 +265,37 @@ def build_retirement_defaults(
             ],
         },
     }
+
+
+def _budget_as_of(budget_payload: dict[str, Any], as_of: date) -> tuple[str, date]:
+    """The last budget month on or before ``as_of``, and the day it runs to."""
+    month = as_of.isoformat()[:7]
+    periods = [str(p) for p in budget_payload["periods"] if str(p) <= month]
+    if not periods:
+        raise ValueError(f"No budget data on or before {as_of.isoformat()}")
+    period = periods[-1]
+    year, month_number = int(period[:4]), int(period[5:7])
+    month_end = date(year, month_number, calendar.monthrange(year, month_number)[1])
+    latest = date.fromisoformat(str(budget_payload["latest_transaction_date"]))
+    return period, min(month_end, latest)
+
+
+def _portfolio_value_on(
+    portfolio_payload: dict[str, Any], as_of: date
+) -> tuple[float | None, str | None]:
+    """The portfolio's daily value on the last day on or before ``as_of``."""
+    wanted = as_of.isoformat()
+    best = None
+    for row in portfolio_payload.get("daily_values", []) or []:
+        day = str(row.get("date") or "")
+        value = row.get("value_cad")
+        if not day or day > wanted or value is None:
+            continue
+        if best is None or day > best[0]:
+            best = (day, float(value))
+    if best is None:
+        return None, None
+    return best[1], best[0]
 
 
 def _average_savings_rate(

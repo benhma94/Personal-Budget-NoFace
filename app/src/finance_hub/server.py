@@ -62,7 +62,8 @@ _ASSET_MIME = {
 # URL, so there's no path-traversal surface to worry about.
 _ASSETS = {
     "shell.html",
-    "theme.css", "tokens.css", "base.css", "hub.js", "settings.js", "combobox.js",
+    "theme.css", "tokens.css", "base.css", "hub.js", "settings.js", "combobox.js", "command-bar.js",
+    "as-of.js", "drill-drawer.js", "motion.js", "hold-confirm.js", "field-check.js",
     "budget.css", "budget.js",
     "budget-plan.css", "budget-plan.js",
     "retirement.css", "retirement.js", "scenarios.js",
@@ -123,6 +124,16 @@ def _parse_date(value: str | None) -> date:
     if not value:
         raise ValueError("posting_date is required")
     return date.fromisoformat(value)
+
+
+def _parse_as_of(value: str | None) -> date | None:
+    """The top bar's "as of" date (YYYY-MM-DD); empty means the newest data."""
+    if value in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError("as_of must be a date like 2026-12-31") from None
 
 
 def _parse_year(value: str | None) -> int | None:
@@ -348,7 +359,7 @@ def make_handler(
                 plan_cache.invalidate()
 
         # ------------------------------------------------------ retirement --
-        def _retirement_defaults(self) -> dict:
+        def _retirement_defaults(self, as_of: date | None = None) -> dict:
             cached = read_cache(payload_path)
             return build_retirement_defaults(
                 budget_cache.get(),
@@ -356,6 +367,7 @@ def make_handler(
                 portfolio_stale_days=stale_days(
                     cached.get("generated_at") if cached else None
                 ),
+                as_of=as_of,
             )
 
         def _forecast_start(self) -> date:
@@ -490,7 +502,9 @@ def make_handler(
                     _parse_year(query.get("year", [None])[0])
                 ))
             elif path == "/api/retirement/defaults":
-                self._handle(self._retirement_defaults)
+                self._handle(lambda: self._retirement_defaults(
+                    _parse_as_of(query.get("as_of", [None])[0])
+                ))
             elif path == "/api/journal/row":
                 self._handle(lambda: journal_app.journal_row(int(query.get("row", [""])[0])))
             elif path == "/api/accounts":
@@ -596,6 +610,10 @@ def make_handler(
             elif path == "/api/transactions/accept-suggestions":
                 self._handle(lambda: journal_app.accept_suggestions(
                     float(body["min_confidence"]), body.get("fingerprints"),
+                ))
+            elif path == "/api/transactions/candidates":
+                self._handle(lambda: journal_app.candidates(
+                    body["fingerprint"], int(body.get("limit", 9)),
                 ))
             elif path == "/api/transactions/resuggest":
                 self._handle(journal_app.refresh_suggestions)

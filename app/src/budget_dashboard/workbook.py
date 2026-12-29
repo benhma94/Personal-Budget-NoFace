@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 import warnings
 
-from openpyxl import load_workbook
+from budget_dashboard.snapshot import load_snapshot
 
 from .profile import PROFILE
 
@@ -160,7 +160,9 @@ def build_dashboard_data(
     if not path.is_file():
         raise FileNotFoundError(f"Budget workbook not found: {path}")
 
-    workbook = load_workbook(path, read_only=True, data_only=True)
+    # Shared with the Budget-plan reader and the Ledger account list: one
+    # parse per version of the file (see budget_dashboard.snapshot).
+    workbook = load_snapshot(path)
     missing = {"Journal", "Budget", "Ledger"}.difference(workbook.sheetnames)
     if missing:
         workbook.close()

@@ -10,17 +10,22 @@ window.HubBudget = (() => {
   const BALANCE_CAD = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',minimumFractionDigits:2,maximumFractionDigits:2});
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const $ = id => document.getElementById(id);
-  const money = v => CAD.format(v||0);
-  const signed = v => (v>=0?'+':'')+money(v);
-  const cents = v => BALANCE_CAD.format(v||0);
-  const signedCents = v => (v>=0?'+':'')+cents(v);
+  // Figures show a true zero as a dash; prose and chart axes keep $0.
+  const isZero = v => !(Math.abs(Number(v)) >= 0.005);
+  const moneyText = v => CAD.format(v||0);
+  const money = v => isZero(v) ? '—' : moneyText(v);
+  const signedText = v => (v>=0?'+':'')+moneyText(v);
+  const signed = v => isZero(v) ? '—' : signedText(v);
+  const centsText = v => BALANCE_CAD.format(v||0);
+  const cents = v => isZero(v) ? '—' : centsText(v);
+  const signedCents = v => isZero(v) ? '—' : (v>=0?'+':'')+centsText(v);
   const color = v => v>=0?'nf-gain':'nf-loss';
   const TX_PAGE_SIZE = 100;
 
   let D = null, period = null, mode = 'monthly', yoyBasis = 'monthly', kind = 'expense';
   let charts = {}, viewData = null, comparisonData = null, activeKeys = [], comparisonKeys = [];
   let categorySort = 'actual', categorySortDirection = 'desc';
-  let drill = {title:'Transactions',start:'',end:'',category:'',account:'',kind:'',q:'',offset:0,total:0,request:0};
+  let drill = {title:'Transactions',start:'',end:'',category:'',account:'',kind:'',q:'',offset:0,total:0,totalImpact:null,request:0};
   let drillSearchTimer = null, drillTrigger = null;
   // txEdit is the raw Journal row (from /api/journal/row) being edited in the
   // drawer; the drill rows themselves are normalized and can't serve as the
@@ -92,7 +97,7 @@ window.HubBudget = (() => {
   function yoyComparison(current,prior,goodWhenPositive=true){
     if(prior==null)return {text:'Prior-year comparison unavailable',value:null};
     const delta=current-prior,pct=prior?Math.abs(delta/prior)*100:null;
-    return {text:`${signed(delta)}${pct==null?'':` (${pct.toFixed(1)}%)`} vs prior year`,value:goodWhenPositive?delta:-delta};
+    return {text:`${signedText(delta)}${pct==null?'':` (${pct.toFixed(1)}%)`} vs prior year`,value:goodWhenPositive?delta:-delta};
   }
 
   function investmentContext(value,operatingIncome){
@@ -103,26 +108,52 @@ window.HubBudget = (() => {
     return {text:'Investment result for the selected period',value:null};
   }
 
+  // The month the top bar's "as of" date falls in, or the last month with
+  // data before it; the first month when the date is before all data.
+  function asOfPeriod(){
+    const month=window.HubAsOf?window.HubAsOf.get().slice(0,7):D.latest_period;
+    const earlier=D.periods.filter(key=>key<=month);
+    return earlier.length?earlier[earlier.length-1]:D.periods[0];
+  }
+
+  // Report's own month or range is an override until the top-bar date
+  // changes; the text button brings it back to that date.
+  function updateAsOfFollow(){
+    const anchor=asOfPeriod();
+    const differs=mode==='custom'
+      ?($('custom-end').value!==anchor||$('custom-start').value!==anchor.slice(0,4)+'-01')
+      :period!==anchor;
+    $('report-asof-follow').hidden=!differs;
+  }
+
+  function applyAsOf(){
+    period=asOfPeriod();
+    $('period').value=period;
+    $('custom-start').value=period.slice(0,4)+'-01';
+    $('custom-end').value=period;
+  }
+
   function render(){
+    updateAsOfFollow();
     viewData=selectView(); if(!viewData)return;
     const end=activeKeys[activeKeys.length-1],B=D.balances[end],label=`${MONTHS[+end.slice(5)-1]} ${end.slice(0,4)}`;
     const yoy=mode==='yoy';
-    setCard('income',viewData.income,yoy?yoyComparison(viewData.income,comparisonData?.income):{text:`${signed(viewData.income-viewData.income_budget)} vs ${money(viewData.income_budget)} budget`,value:viewData.income-viewData.income_budget});
+    setCard('income',viewData.income,yoy?yoyComparison(viewData.income,comparisonData?.income):{text:`${signedText(viewData.income-viewData.income_budget)} vs ${moneyText(viewData.income_budget)} budget`,value:viewData.income-viewData.income_budget});
     setCard('investment-income',viewData.investment_income,yoy?yoyComparison(viewData.investment_income,comparisonData?.investment_income):investmentContext(viewData.investment_income,viewData.income));
     $('investment-income').className='nf-stat-value value '+(viewData.investment_income>=0?'nf-gain':'nf-loss');
     const combinedIncome=viewData.income+viewData.investment_income;
     $('income-combined').textContent=money(combinedIncome);
     $('income-combined').className=combinedIncome>=0?'nf-gain':'nf-loss';
-    setCard('spending',viewData.spending,yoy?yoyComparison(viewData.spending,comparisonData?.spending,false):{text:`${signed(viewData.spending_budget-viewData.spending)} remaining of ${money(viewData.spending_budget)}`,value:viewData.spending_budget-viewData.spending},false);
-    setCard('surplus',viewData.surplus,yoy?yoyComparison(viewData.surplus,comparisonData?.surplus):{text:`${signed(viewData.surplus-viewData.surplus_budget)} vs plan`,value:viewData.surplus-viewData.surplus_budget});
+    setCard('spending',viewData.spending,yoy?yoyComparison(viewData.spending,comparisonData?.spending,false):{text:`${signedText(viewData.spending_budget-viewData.spending)} remaining of ${moneyText(viewData.spending_budget)}`,value:viewData.spending_budget-viewData.spending},false);
+    setCard('surplus',viewData.surplus,yoy?yoyComparison(viewData.surplus,comparisonData?.surplus):{text:`${signedText(viewData.surplus-viewData.surplus_budget)} vs plan`,value:viewData.surplus-viewData.surplus_budget});
     $('saving-rate').textContent=viewData.savings_rate==null?'—':(viewData.savings_rate*100).toFixed(1)+'%';
     $('saving-rate').className='nf-stat-value value '+(viewData.savings_rate!=null&&viewData.savings_rate>=0?'nf-gain':'nf-loss');
     if(yoy&&comparisonData&&viewData.savings_rate!=null&&comparisonData.savings_rate!=null){const delta=viewData.savings_rate-comparisonData.savings_rate;$('saving-cmp').textContent=`${delta>=0?'+':''}${(delta*100).toFixed(1)} pts vs prior year`;$('saving-cmp').className='nf-stat-note compare '+color(delta)}
-    else {$('saving-cmp').textContent=yoy?'Prior-year comparison unavailable':`${money(viewData.savings)} tagged savings`;$('saving-cmp').className='nf-stat-note compare'}
+    else {$('saving-cmp').textContent=yoy?'Prior-year comparison unavailable':`${moneyText(viewData.savings)} tagged savings`;$('saving-cmp').className='nf-stat-note compare'}
     $('networth').textContent=money(B.net_worth);
     const priorDec=`${+end.slice(0,4)-1}-12`,ytd=mode==='ytd';
     const previous=yoy?comparisonKeys[comparisonKeys.length-1]:ytd?(D.balances[priorDec]?priorDec:null):D.periods[D.periods.indexOf(end)-1],delta=previous?B.net_worth-D.balances[previous].net_worth:null;
-    $('networth-cmp').textContent=delta==null?(yoy?'Prior-year comparison unavailable':ytd?`No balance for Dec ${priorDec.slice(0,4)}`:label):`${signed(delta)} from ${yoy?'prior year':ytd?`Dec ${priorDec.slice(0,4)}`:'prior month'}`;
+    $('networth-cmp').textContent=delta==null?(yoy?'Prior-year comparison unavailable':ytd?`No balance for Dec ${priorDec.slice(0,4)}`:label):`${signedText(delta)} from ${yoy?'prior year':ytd?`Dec ${priorDec.slice(0,4)}`:'prior month'}`;
     $('networth-cmp').className='nf-stat-note compare '+(delta==null?'':color(delta));
     renderTrend();renderSpending();renderCategories();renderBalance();
   }
@@ -130,7 +161,7 @@ window.HubBudget = (() => {
   function chart(id,config){if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),config)}
   // Gridlines, fonts and legend boxes come from Chart.defaults (chart-theme.js);
   // options are built per render so NFChart has resolved the tokens.
-  const commonOptions=()=>({responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{usePointStyle:false}}},scales:{x:{grid:{display:false}},y:{ticks:{callback:v=>money(v)}}}});
+  const commonOptions=()=>({responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{usePointStyle:false}}},scales:{x:{grid:{display:false}},y:{ticks:{callback:v=>moneyText(v)}}}});
 
   function renderTrend(){
     const common=commonOptions(),gain=NFChart.color('gain'),loss=NFChart.color('loss'),priorColor=NFChart.color('prior'),accent=NFChart.color('accent');
@@ -169,7 +200,7 @@ window.HubBudget = (() => {
     // nets them back so it ties to the Spending card.
     const creditRows=viewData.categories.filter(row=>row.kind==='expense'&&row.actual<0).sort((a,b)=>a.actual-b.actual);
     const credits=creditRows.reduce((sum,row)=>sum+row.actual,0);
-    $('spend-total').textContent=credits<0?`${money(total)} gross · ${money(credits)} net credits = ${money(total+credits)}`:money(total);
+    $('spend-total').textContent=credits<0?`${moneyText(total)} gross · ${moneyText(credits)} net credits = ${moneyText(total+credits)}`:money(total);
     const legendItem=(row,index,share)=>`<button type="button" class="legend-item" data-drill-category="${escapeHtml(row.category)}"><span class="legend-swatch${index<0?' credit':''}" data-swatch="${index}"></span><span>${escapeHtml(row.category)}</span><span class="legend-value">${money(row.actual)}</span><span class="legend-share">${share}</span></button>`;
     $('spending-legend').innerHTML=(rows.map((row,index)=>legendItem(row,index,total?`${(row.actual/total*100).toFixed(0)}%`:'')).join('')||'<div class="empty">No positive spending this period. Post expenses in Journal to see them here.</div>')
       +creditRows.map(row=>legendItem(row,-1,'')).join('');
@@ -227,7 +258,7 @@ window.HubBudget = (() => {
         },
         plugins:{...common.plugins,legend:{...common.plugins.legend,labels:{...common.plugins.legend.labels,generateLabels:categoryLegendLabels}}},
         scales:{
-          x:{ticks:{callback:value=>money(value)}},
+          x:{ticks:{callback:value=>moneyText(value)}},
           y:{grid:{display:false}}
         }
       }
@@ -250,8 +281,8 @@ window.HubBudget = (() => {
     const common=commonOptions();
     const end=activeKeys[activeKeys.length-1],B=D.balances[end];
     $('balance-date').textContent='As at '+MONTHS[+end.slice(5)-1]+' '+end.slice(0,4);
-    $('asset-total').textContent=BALANCE_CAD.format(B.total_assets||0);$('liability-total').textContent=BALANCE_CAD.format(B.total_liabilities||0);
-    const rows=items=>items.filter(item=>Math.abs(item.balance)>.005).sort((a,b)=>b.balance-a.balance).map(item=>`<div class="account-row"><button type="button" class="drill-link" data-drill-account="${escapeHtml(item.account)}">${escapeHtml(item.account)}</button><strong>${BALANCE_CAD.format(item.balance||0)}</strong></div>`).join('')||'<div class="empty">No balances</div>';
+    $('asset-total').textContent=cents(B.total_assets);$('liability-total').textContent=cents(B.total_liabilities);
+    const rows=items=>items.filter(item=>Math.abs(item.balance)>.005).sort((a,b)=>b.balance-a.balance).map(item=>`<div class="account-row"><button type="button" class="drill-link" data-drill-account="${escapeHtml(item.account)}">${escapeHtml(item.account)}</button><strong>${cents(item.balance)}</strong></div>`).join('')||'<div class="empty">No balances</div>';
     $('assets').innerHTML=rows(B.assets);$('liabilities').innerHTML=rows(B.liabilities);
     const keys=D.periods.filter(key=>key<=end),step=Math.max(1,Math.floor(keys.length/60)),shown=keys.filter((_,index)=>index%step===0||index===keys.length-1);
     chart('networth-chart',{type:'line',data:{labels:shown,datasets:[{label:'Net worth',data:shown.map(key=>D.balances[key].net_worth),borderColor:NFChart.color('accent'),backgroundColor:NFChart.color('accent',.12),fill:true,tension:.25,pointRadius:0,pointHitRadius:24,pointHoverRadius:5}]},options:{...common,interaction:{mode:'index',axis:'x',intersect:false},plugins:{...common.plugins,legend:{display:false},tooltip:{mode:'index',intersect:false}}}});
@@ -279,7 +310,7 @@ window.HubBudget = (() => {
   function openDrill({title,keys,category='',account='',kind=''}){
     const range=monthRange(keys);
     if(!range)return;
-    drill={...drill,title,start:range.start,end:range.end,category,account,kind,q:'',offset:0,total:0};
+    drill={...drill,title,start:range.start,end:range.end,category,account,kind,q:'',offset:0,total:0,totalImpact:null};
     txEdit=null;
     $('tx-title').textContent=title;
     $('tx-start').value=drill.start;$('tx-end').value=drill.end;$('tx-search').value='';
@@ -321,6 +352,7 @@ window.HubBudget = (() => {
       if(!response.ok)throw new Error(data.error||'Couldn\'t load transactions. Try again.');
       if(sequence!==drill.request)return;
       drill.total=data.total;
+      drill.totalImpact=data.total_impact;
       renderDrill(data.items);
     }catch(error){
       if(sequence!==drill.request)return;
@@ -349,14 +381,18 @@ window.HubBudget = (() => {
       <td class="right num"><input type="number" step="0.01" class="tx-edit-amount" value="${txEdit.amount??''}"></td>
       <td></td>
       <td class="tx-note"><input type="text" class="tx-edit-note" value="${escapeHtml(txEdit.note||'')}"></td>
-      <td><div class="tx-edit-actions"><button type="button" class="nf-btn nf-btn--sm nf-btn--primary tx-action" data-tx-save>Save</button><button type="button" class="nf-btn nf-btn--sm tx-action" data-tx-cancel>Cancel</button><button type="button" class="nf-btn nf-btn--sm nf-btn--danger tx-action" data-tx-delete>Delete</button></div></td>
+      <td><div class="tx-edit-actions"><button type="button" class="nf-btn nf-btn--sm nf-btn--primary tx-action" data-tx-save>Save</button><button type="button" class="nf-btn nf-btn--sm tx-action" data-tx-cancel>Cancel</button><button type="button" class="nf-btn nf-btn--sm nf-btn--danger nf-hold tx-action" data-tx-delete data-hold="delete" title="Hold to delete, or press twice">Delete</button></div></td>
     </tr>${hint}`;
   }
 
   function renderDrill(items){
     drillItems=items;
     const totalImpact=items.reduce((sum,row)=>sum+row.impact_cad,0);
-    $('tx-summary').textContent=`${periodLabel([drill.start.slice(0,7),drill.end.slice(0,7)])} · ${drill.total} matching row${drill.total===1?'':'s'} · ${cents(totalImpact)} on this page`;
+    // The total covers every matching row, so it ties to the figure that
+    // opened the drawer; the page sum is shown only when rows run past a page.
+    const matched=Number.isFinite(drill.totalImpact)?drill.totalImpact:totalImpact;
+    const pageNote=drill.total>items.length?` · ${centsText(totalImpact)} on this page`:'';
+    $('tx-summary').textContent=`${periodLabel([drill.start.slice(0,7),drill.end.slice(0,7)])} · ${drill.total} matching row${drill.total===1?'':'s'} · ${centsText(matched)} in all${pageNote}`;
     $('tx-body').innerHTML=items.map(drillRowHtml).join('')||'<tr><td colspan="8" class="empty">No transactions match these filters</td></tr>';
     const first=drill.total?drill.offset+1:0,last=Math.min(drill.offset+TX_PAGE_SIZE,drill.total);
     $('tx-page-summary').textContent=`Showing ${first}–${last} of ${drill.total}`;
@@ -366,7 +402,7 @@ window.HubBudget = (() => {
 
   function populateDrillFilters(){
     const categories=D.monthly[D.latest_period].categories.map(row=>row.category).sort();
-    $('tx-category').innerHTML=['<option value="">All categories</option>','<option value="__expense">All expenses</option>','<option value="__income">All operating income</option>','<option value="__investment">Investment gain / loss</option>',...categories.map(value=>`<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)].join('');
+    $('tx-category').innerHTML=['<option value="">All categories</option>','<option value="__expense">All expenses</option>','<option value="__income">All operating income</option>','<option value="__operating">Operating income and spending</option>','<option value="__investment">Investment gain / loss</option>',...categories.map(value=>`<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)].join('');
     const balance=D.balances[D.latest_period],accounts=[...balance.assets,...balance.liabilities].map(row=>row.account).sort();
     $('tx-filter-account-list').innerHTML=accounts.map(value=>`<option value="${escapeHtml(value)}">`).join('');
   }
@@ -459,6 +495,7 @@ window.HubBudget = (() => {
     $('period').addEventListener('change',()=>{if(D.monthly[$('period').value]){period=$('period').value;render()}});
     $('custom-start').addEventListener('change',render);
     $('custom-end').addEventListener('change',render);
+    $('report-asof-follow').addEventListener('click',()=>{applyAsOf();render();$('period').focus()});
     document.querySelectorAll('#view-budget [data-mode]').forEach(button=>button.addEventListener('click',()=>{
       mode=button.dataset.mode;
       document.querySelectorAll('#view-budget [data-mode]').forEach(x=>x.classList.toggle('active',x===button));
@@ -485,6 +522,7 @@ window.HubBudget = (() => {
     }));
     $('income-drill').addEventListener('click',event=>openDrill({title:'Operating income',kind:'income',keys:mode==='yoy'&&event.target.id==='income-cmp'?comparisonKeys:activeKeys}));
     $('investment-income-drill').addEventListener('click',event=>openDrill({title:'Investment gain / loss',kind:'investment',keys:mode==='yoy'&&event.target.id==='investment-income-cmp'?comparisonKeys:activeKeys}));
+    $('surplus-drill').addEventListener('click',event=>openDrill({title:'Operating surplus / deficit',kind:'operating',keys:mode==='yoy'&&event.target.id==='surplus-cmp'?comparisonKeys:activeKeys}));
     $('spending-drill').addEventListener('click',event=>openDrill({title:'Spending',kind:'expense',keys:mode==='yoy'&&event.target.id==='spending-cmp'?comparisonKeys:activeKeys}));
     $('view-budget').addEventListener('click',event=>{
       const categoryButton=event.target.closest('[data-drill-category]');
@@ -510,14 +548,17 @@ window.HubBudget = (() => {
       if(editButton){if(!txSaving)startEdit(+editButton.dataset.txEdit);return}
       if(event.target.closest('[data-tx-cancel]')){cancelEdit();return}
       if(event.target.closest('[data-tx-save]')){saveEdit(editFields());return}
-      if(event.target.closest('[data-tx-delete]')){
-        if(!confirm('Delete this row? It stays in the Journal with amount 0 so later rows keep their positions.'))return;
-        const note=txEdit.note||'';
-        saveEdit({
-          posting_date:txEdit.posting_date,debit:txEdit.debit,credit:txEdit.credit,
-          amount:0,note:note.startsWith('[deleted]')?note:`[deleted] ${note}`.trim(),
-        });
-      }
+    });
+    // Delete is hold-to-confirm (hold-confirm.js): it fires 'hold-confirm',
+    // not 'click'. The row stays in the Journal with amount 0 so later rows
+    // keep their positions.
+    $('tx-body').addEventListener('hold-confirm',event=>{
+      if(!event.target.closest('[data-tx-delete]')||!txEdit||txSaving)return;
+      const note=txEdit.note||'';
+      saveEdit({
+        posting_date:txEdit.posting_date,debit:txEdit.debit,credit:txEdit.credit,
+        amount:0,note:note.startsWith('[deleted]')?note:`[deleted] ${note}`.trim(),
+      });
     });
     for(const id of ['tx-start','tx-end'])$(id).addEventListener('change',()=>{drill[id==='tx-start'?'start':'end']=$(id).value;drill.offset=0;loadDrill()});
     $('tx-category').addEventListener('change',event=>{
@@ -545,11 +586,8 @@ window.HubBudget = (() => {
     const res=await fetch('/api/budget/payload');
     if(!res.ok){const err=await res.json().catch(()=>({}));$('asof').textContent='Couldn\'t load budget data: '+(err.error||res.status);return}
     D=await res.json();
-    period=D.latest_period;
     setPeriodBounds();
-    $('period').value=period;
-    $('custom-start').value=period.slice(0,4)+'-01';
-    $('custom-end').value=period;
+    applyAsOf();
     populateDrillFilters();
     if(!wired){wire();wired=true}
     $('asof').textContent=`Journal through ${D.latest_transaction_date} · ${D.workbook}`;

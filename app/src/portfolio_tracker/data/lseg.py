@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import os
 import warnings
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
 
 from portfolio_tracker.data.base import DataSource, FundSnapshot
-from portfolio_tracker.data.cache import MAX_TRAILING_GAP_DAYS, Cache
+from portfolio_tracker.data.cache import MAX_TRAILING_GAP_DAYS, Cache, merge_tail, tail_start
 
 
 _PRICE_ADJUSTMENTS = [
@@ -157,10 +157,13 @@ class LSEGDataSource(DataSource):
         """Histories for the tickers LSEG can serve; the rest are left out.
 
         Uncached RICs are requested in chunks of `_BATCH_SIZE`, one round trip
-        per chunk instead of per ticker.
+        per chunk instead of per ticker. A ticker whose cache only lacks its
+        newest closes has just those days requested (see `merge_tail`).
         """
         results: dict[str, pd.Series] = {}
         todo: dict[str, list[str]] = {}
+        heads: dict[str, pd.Series] = {}
+        tails: dict[str, list[str]] = {}
         for ticker in tickers:
             cached = self.cache.get_prices(
                 ticker, start, end, provider="lseg", max_edge_gap_days=7,
@@ -170,29 +173,59 @@ class LSEGDataSource(DataSource):
                 results[ticker] = cached
                 continue
             ric = self.identifiers.lseg(ticker)
-            if not self._known_miss("price", ric):
+            if self._known_miss("price", ric):
+                continue
+            head = self.cache.get_price_head(
+                ticker, start, end, provider="lseg", max_edge_gap_days=7,
+            ) if self.cache else None
+            if head is not None:
+                heads[ticker] = head
+                tails.setdefault(ric, []).append(ticker)
+            else:
                 todo.setdefault(ric, []).append(ticker)
-        if todo:
+        if todo or tails:
             try:
                 self._ensure_session()
             except Exception as exc:
                 self.warnings.append(f"LSEG session unavailable for prices: {exc}")
-                todo = {}
+                todo, tails = {}, {}
+
+        fresh_tails: dict[str, pd.Series] = {}
+        if tails:
+            first = min(tail_start(heads[t], start) for group in tails.values() for t in group)
+            tail_rics = list(tails)
+            fetched_tails: dict[str, pd.Series] = {}
+            for i in range(0, len(tail_rics), _BATCH_SIZE):
+                fetched_tails.update(self._history_chunk(tail_rics[i:i + _BATCH_SIZE], first, end))
+            for ric, group in tails.items():
+                tail = fetched_tails.get(ric, pd.Series(dtype=float))
+                for ticker in group:
+                    merged = merge_tail(heads[ticker], tail)
+                    if merged is None:
+                        # History was rewritten, or nothing came back: refetch in full.
+                        todo.setdefault(ric, []).append(ticker)
+                        continue
+                    fresh_tails[ticker] = tail
+                    results[ticker] = merged.rename(ticker)
+
         fetched: dict[str, pd.Series] = {}
         rics = list(todo)
         for i in range(0, len(rics), _BATCH_SIZE):
             fetched.update(self._history_chunk(rics[i:i + _BATCH_SIZE], start, end))
-        if fetched:
-            self.prefetch_classifications([t for ric in fetched for t in todo[ric]])
-        for ric, series in fetched.items():
-            for ticker in todo[ric]:
-                try:
-                    currency = self.get_classification(ticker).get("currency") or ""
-                except Exception as exc:
-                    currency = ""
-                    self.warnings.append(f"Price retrieved but LSEG currency metadata failed for {ticker}: {exc}")
-                if self.cache:
-                    self.cache.put_prices(ticker, series, currency, provider="lseg")
+        new_tickers = [t for ric in fetched for t in todo[ric]] + list(fresh_tails)
+        if new_tickers:
+            self.prefetch_classifications(new_tickers)
+        to_store = [(t, series) for ric, series in fetched.items() for t in todo[ric]]
+        to_store += list(fresh_tails.items())
+        for ticker, series in to_store:
+            try:
+                currency = self.get_classification(ticker).get("currency") or ""
+            except Exception as exc:
+                currency = ""
+                self.warnings.append(f"Price retrieved but LSEG currency metadata failed for {ticker}: {exc}")
+            if self.cache:
+                self.cache.put_prices(ticker, series, currency, provider="lseg")
+            if ticker not in fresh_tails:
                 results[ticker] = series.rename(ticker)
         return pd.DataFrame({t: results[t] for t in tickers if t in results})
 
@@ -329,10 +362,89 @@ class LSEGDataSource(DataSource):
                         ticker, _classification_payload(row, ticker, ric), provider="lseg"
                     )
 
-    def get_fund_snapshot(self, ticker: str) -> FundSnapshot:
+    def _fresh_fund_snapshot(self, ticker: str):
+        """The cached snapshot and whether it is young enough to reuse.
+
+        Lipper allocations change monthly at most, so they are kept as long
+        as classifications instead of being refetched every day.
+        """
         cached = self.cache.get_fund_snapshot(ticker, provider="lseg") if self.cache else None
-        if cached and not self.refresh_funds and cached[0].date() == datetime.now().date():
+        fresh = bool(cached) and not self.refresh_funds and (
+            datetime.now() - cached[0] < timedelta(days=self.classification_ttl_days)
+        )
+        return cached, fresh
+
+    def prefetch_fund_snapshots(self, tickers: list[str]) -> None:
+        """Fill the fund-snapshot cache with one `get_data` per allocation and chunk.
+
+        Fetching one fund at a time costs three round trips per fund. RICs
+        that come back with no allocation at all are recorded as misses.
+        """
+        if not self.cache:
+            return
+        todo: dict[str, list[str]] = {}
+        for ticker in dict.fromkeys(tickers):
+            if self._fresh_fund_snapshot(ticker)[1]:
+                continue
+            ric = self.identifiers.lseg(ticker)
+            if self.refresh_funds or not self._known_miss("fund", ric):
+                todo.setdefault(ric, []).append(ticker)
+        if not todo:
+            return
+        try:
+            self._ensure_session()
+        except Exception:
+            return
+        rics = list(todo)
+        fetched_at = datetime.now()
+        for i in range(0, len(rics), _BATCH_SIZE):
+            chunk = rics[i:i + _BATCH_SIZE]
+            allocations: dict[str, dict[str, dict[str, float]]] = {ric: {} for ric in chunk}
+            notes: dict[str, list[str]] = {ric: [] for ric in chunk}
+            try:
+                for dimension, field in _ALLOCATION_FIELDS.items():
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", FutureWarning)
+                        df = self._request(f"{dimension} allocation", lambda: self._library().get_data(
+                            universe=chunk, fields=[field, "TR.FundAllocationName"]
+                        ))
+                    instrument = _find_column(df, "Instrument") if df is not None and not df.empty else None
+                    if df is not None and not df.empty and instrument is None:
+                        raise ValueError("no Instrument column in batched allocation result")
+                    groups = dict(list(df.groupby(instrument, sort=False))) if instrument else {}
+                    for ric in chunk:
+                        rows = groups.get(ric)
+                        allocations[ric][dimension] = _allocation_distribution(
+                            rows.drop(columns=[instrument]) if rows is not None else None,
+                            ric, dimension, notes[ric],
+                        )
+            except Exception as exc:
+                self.warnings.append(f"Batched Lipper request failed; fetching funds one at a time: {exc}")
+                continue  # get_fund_snapshot fetches these one at a time
+            for ric in chunk:
+                found = allocations[ric]
+                if not any(found.values()):
+                    self._record_miss("fund", ric)
+                    continue
+                for ticker in todo[ric]:
+                    snapshot = FundSnapshot(
+                        ticker=ticker, ric=ric,
+                        geography=found["geography"], sector=found["sector"],
+                        asset_class=found["asset_class"],
+                        sources={name: "lseg" if values else "" for name, values in found.items()},
+                        fetched_at=fetched_at, warnings=list(notes[ric]),
+                    )
+                    self.cache.put_fund_snapshot(
+                        ticker, _snapshot_to_payload(snapshot), fetched_at, provider="lseg"
+                    )
+
+    def get_fund_snapshot(self, ticker: str) -> FundSnapshot:
+        cached, fresh = self._fresh_fund_snapshot(ticker)
+        if fresh:
             return _snapshot_from_payload(ticker, cached[0], cached[1])
+        ric = self.identifiers.lseg(ticker)
+        if not cached and not self.refresh_funds and self._known_miss("fund", ric):
+            raise KeyError(f"No Lipper fund data for {ticker} ({ric}) (cached miss)")
         try:
             snapshot = self._fetch_fund_snapshot(ticker)
             if self.cache:
@@ -388,36 +500,43 @@ class LSEGDataSource(DataSource):
         except Exception as exc:
             snapshot_warnings.append(f"{dimension} allocation unavailable for {ric}: {exc}")
             return {}
-        if df is None or df.empty:
-            return {}
-        name_col = _find_column(df, "Allocation Name", "TR.FundAllocationName")
-        value_col = next((c for c in df.columns if c not in {"Instrument", name_col}), None)
-        if name_col is None or value_col is None:
-            return {}
-        values = pd.to_numeric(df[value_col], errors="coerce") / 100.0
-        distribution: dict[str, float] = {}
-        for label, weight in zip(df[name_col], values):
-            if pd.isna(weight) or float(weight) <= 0:
-                continue
-            name = str(label).strip() if not pd.isna(label) else "Unknown"
-            if not name:
-                name = "Unknown"
-            if dimension == "asset_class":
-                name = _ASSET_MAP.get(name.upper(), name.title())
-            else:
-                name = name.title()
-            distribution[name] = distribution.get(name, 0.0) + float(weight)
-        if not distribution:
-            return {}
-        total = sum(distribution.values())
-        if total > 1.0:
-            distribution = {k: v / total for k, v in distribution.items()}
-        elif total < 1.0 - 1e-9:
-            distribution["Unknown"] = distribution.get("Unknown", 0.0) + (1.0 - total)
-            snapshot_warnings.append(
-                f"{dimension} allocation for {ric} reported {total:.2%}; residual assigned to Unknown"
-            )
-        return distribution
+        return _allocation_distribution(df, ric, dimension, snapshot_warnings)
+
+
+def _allocation_distribution(
+    df: pd.DataFrame | None, ric: str, dimension: str, snapshot_warnings: list[str]
+) -> dict[str, float]:
+    """Normalised {bucket: weight} from one fund's allocation rows."""
+    if df is None or df.empty:
+        return {}
+    name_col = _find_column(df, "Allocation Name", "TR.FundAllocationName")
+    value_col = next((c for c in df.columns if c not in {"Instrument", name_col}), None)
+    if name_col is None or value_col is None:
+        return {}
+    values = pd.to_numeric(df[value_col], errors="coerce") / 100.0
+    distribution: dict[str, float] = {}
+    for label, weight in zip(df[name_col], values):
+        if pd.isna(weight) or float(weight) <= 0:
+            continue
+        name = str(label).strip() if not pd.isna(label) else "Unknown"
+        if not name:
+            name = "Unknown"
+        if dimension == "asset_class":
+            name = _ASSET_MAP.get(name.upper(), name.title())
+        else:
+            name = name.title()
+        distribution[name] = distribution.get(name, 0.0) + float(weight)
+    if not distribution:
+        return {}
+    total = sum(distribution.values())
+    if total > 1.0:
+        distribution = {k: v / total for k, v in distribution.items()}
+    elif total < 1.0 - 1e-9:
+        distribution["Unknown"] = distribution.get("Unknown", 0.0) + (1.0 - total)
+        snapshot_warnings.append(
+            f"{dimension} allocation for {ric} reported {total:.2%}; residual assigned to Unknown"
+        )
+    return distribution
 
 
 class MissingPrices(KeyError):
@@ -516,6 +635,21 @@ class ProviderChain(DataSource):
         prefetch = getattr(self.fallback, "prefetch_classifications", None)
         if prefetch and needs_yahoo:
             prefetch([self.identifiers.yahoo(t) for t in needs_yahoo])
+
+    def prefetch_fund_snapshots(self, tickers: list[str]) -> None:
+        """Batch-fetch Lipper allocations for the tickers that are funds."""
+        funds = []
+        for ticker in dict.fromkeys(tickers):
+            try:
+                quote_type = self.get_classification(ticker).get("quote_type", "")
+            except Exception:
+                continue
+            if quote_type in {"ETF", "MUTUALFUND"}:
+                funds.append(ticker)
+        try:
+            self.primary.prefetch_fund_snapshots(funds)
+        except Exception as exc:
+            self.warnings.append(f"Batched Lipper prefetch failed: {exc}")
 
     def get_fx(self, base: str, quote: str, start: date, end: date) -> pd.Series:
         pair = f"{base}/{quote}"

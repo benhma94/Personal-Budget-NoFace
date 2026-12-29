@@ -13,6 +13,16 @@ import pandas as pd
 # week-old cache cannot freeze holdings at stale prices.
 MAX_TRAILING_GAP_DAYS = 3
 
+# When a cached series only lacks its newest closes, the provider is asked
+# for this many days before the last cached close as well as the missing
+# days. Those overlapping closes must match the cache, which catches a split
+# or dividend adjustment that rewrote the provider's history.
+TAIL_OVERLAP_DAYS = 7
+
+# Overlapping closes may differ by this relative amount (rounding noise)
+# and still count as the same history.
+TAIL_MATCH_TOLERANCE = 5e-4
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS prices_v2 (
@@ -99,6 +109,27 @@ class Cache:
         last = date.fromisoformat(rows[-1][0])
         trailing = max_edge_gap_days if max_trailing_gap_days is None else max_trailing_gap_days
         if (first - start).days > max_edge_gap_days or (end - last).days > trailing:
+            return None
+        idx = pd.to_datetime([r[0] for r in rows])
+        return pd.Series([r[1] for r in rows], index=idx)
+
+    def get_price_head(
+        self, ticker: str, start: date, end: date, provider: str = "default", max_edge_gap_days: int = 0,
+    ) -> pd.Series | None:
+        """Cached closes that start near ``start`` but may stop short of ``end``.
+
+        For a cache whose only gap is its newest days: the caller fetches the
+        tail from ``tail_start(head)`` and joins it with ``merge_tail``. None
+        when nothing is cached or the cache starts too late.
+        """
+        cur = self._conn.execute(
+            "SELECT date, close FROM prices_v2 WHERE provider = ? AND ticker = ? AND date BETWEEN ? AND ? ORDER BY date",
+            (provider, ticker, start.isoformat(), end.isoformat()),
+        )
+        rows = cur.fetchall()
+        if not rows:
+            return None
+        if (date.fromisoformat(rows[0][0]) - start).days > max_edge_gap_days:
             return None
         idx = pd.to_datetime([r[0] for r in rows])
         return pd.Series([r[1] for r in rows], index=idx)
@@ -202,3 +233,31 @@ class Cache:
         if max_age_days is not None and datetime.now() - fetched_at > timedelta(days=max_age_days):
             return None
         return fetched_at, json.loads(row[1])
+
+
+def tail_start(head: pd.Series, start: date) -> date:
+    """First day to request so the new closes overlap the cached ones."""
+    return max(start, head.index[-1].date() - timedelta(days=TAIL_OVERLAP_DAYS))
+
+
+def merge_tail(head: pd.Series, tail: pd.Series, tolerance: float = TAIL_MATCH_TOLERANCE) -> pd.Series | None:
+    """Join cached closes with newly fetched ones, or None to refetch in full.
+
+    The fetched tail must share at least one day with the cache, and every
+    shared day must agree within ``tolerance``. A mismatch means the provider
+    rewrote its history (a split, or a dividend in an adjusted series), so the
+    cached head can no longer be trusted.
+    """
+    tail = tail.dropna()
+    if tail.empty:
+        return None
+    shared = head.index.intersection(tail.index)
+    if shared.empty:
+        return None
+    cached = head.loc[shared].astype(float)
+    fresh = tail.loc[shared].astype(float)
+    scale = cached.abs().where(cached.abs() > 0, 1.0)
+    if ((cached - fresh).abs() / scale).max() > tolerance:
+        return None
+    merged = pd.concat([head.loc[head.index < tail.index.min()], tail])
+    return merged[~merged.index.duplicated(keep="last")].sort_index()

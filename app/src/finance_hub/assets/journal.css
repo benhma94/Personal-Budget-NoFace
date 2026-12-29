@@ -5,7 +5,44 @@
    import log, the Review toolbar and table, month-close cards and alerts,
    and the batch editor. The shared .toast and the account picker menu
    (.combo-menu, drawn by combobox.js) live in theme.css. */
-.view-journal .jn-tabs { margin-top: calc(var(--space-2xs) * -1); }
+/* Step bar: Import to Post as one linked row. Each step's note says what waits
+   there; the line fills up to the open step (transform only). Rules and
+   Accounts sit apart as setup, with the usual tab underline. */
+.view-journal .jn-steps { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-xs) var(--space-lg); padding-bottom: var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.view-journal .jn-steps-list { display: flex; flex: 1 1 560px; margin: 0; padding: 0; list-style: none; }
+.view-journal .jn-step { display: flex; align-items: center; flex: 1 1 0; min-width: 0; }
+.view-journal .jn-step:last-child { flex: 0 0 auto; }
+.view-journal .jn-step-btn { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--space-xs); min-height: var(--control-h); padding: var(--space-2xs) var(--space-xs) var(--space-2xs) 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--color-muted); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+.view-journal .jn-step-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.view-journal .jn-step-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: var(--rule-hair) solid var(--color-field-edge); border-radius: var(--radius-pill); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.view-journal .jn-step-mark svg { width: 14px; height: 14px; }
+.view-journal .jn-step-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.view-journal .jn-step-label { color: var(--color-ink-2); font-size: var(--text-md); transition: color var(--dur-micro) var(--ease-out); }
+.view-journal .jn-step-note { overflow: hidden; text-overflow: ellipsis; color: var(--color-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.view-journal .jn-step-note:empty { display: none; }
+.view-journal .jn-step-btn:hover .jn-step-label { color: var(--color-ink); }
+.view-journal .jn-step-btn:hover .jn-step-mark { border-color: var(--color-ink-2); }
+.view-journal .jn-step-btn:active .jn-step-mark { transform: scale(.92); }
+.view-journal .jn-step[data-state="waiting"] .jn-step-note { color: var(--color-ink-2); }
+.view-journal .jn-step[data-state="clear"] .jn-step-mark { border-color: var(--color-rule-2); color: var(--color-muted); }
+.view-journal .jn-step-btn[aria-current="step"] .jn-step-mark { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }
+.view-journal .jn-step-btn[aria-current="step"] .jn-step-label { color: var(--color-ink); font-weight: 500; }
+.view-journal .jn-step-link { position: relative; flex: 1 1 auto; min-width: var(--space-md); height: 2px; margin-right: var(--space-xs); overflow: hidden; background: var(--color-rule); }
+.view-journal .jn-step-fill { position: absolute; inset: 0; background: var(--color-ink-2); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-short) var(--ease-out); }
+.view-journal .jn-step[data-passed] .jn-step-fill { transform: scaleX(1); }
+.view-journal .jn-steps-setup { display: flex; align-items: center; gap: 20px; padding-left: var(--space-lg); border-left: var(--rule-hair) solid var(--color-rule); }
+.view-journal .jn-setup-btn { height: 28px; padding: 0 var(--space-3xs); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--color-muted); font: inherit; font-size: var(--text-md); cursor: pointer; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
+.view-journal .jn-setup-btn:hover { color: var(--color-ink); }
+.view-journal .jn-setup-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.view-journal .jn-setup-btn[aria-current="page"] { color: var(--color-ink); border-bottom-color: var(--color-accent); }
+@media (max-width: 760px) {
+  .view-journal .jn-step-note { display: none; }
+  .view-journal .jn-steps-setup { padding-left: 0; border-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-journal .jn-step-fill, .view-journal .jn-step-mark { transition: none; }
+  .view-journal .jn-step-btn:active .jn-step-mark { transform: none; }
+}
 .view-journal .jn-content { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; }
 .view-journal .jn-skel-wide { width: min(100%, 640px); }
 .view-journal .jn-skel-mid { width: min(100%, 420px); }
@@ -36,6 +73,11 @@
 .view-journal .jn-subtable tbody tr:last-child > * { border-bottom: 0; }
 .view-journal .jn-amount-input { width: 112px; }
 .view-journal .jn-note-input { width: 160px; }
+/* Live checks: rows of fields keep their tops level when a message opens */
+.view-journal .row-center:has(.nf-check) { align-items: flex-start; }
+.view-journal .nf-table td:has(.nf-check) { vertical-align: top; }
+.view-journal .jn-to-fix { align-self: center; font-size: var(--text-sm); font-weight: 500; color: var(--color-loss); }
+.view-journal .jn-to-fix:empty { display: none; }
 
 /* Raw bank text reads exactly as the CSV has it */
 .view-journal .nf-table td.rv-desc { font: var(--text-sm)/1.45 var(--font-mono); }
@@ -74,11 +116,9 @@
 .view-journal .il-actions { margin-top: var(--space-xs); }
 .view-journal .il-actions:empty { display: none; }
 
-/* Review: filters in the panel head, bulk actions on a ruled row above the table */
+/* Review: filters in the panel head; bulk actions live on the selection toolbar below */
 .view-journal .rv-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
 .view-journal .rv-filters #rv-search { width: 260px; }
-.view-journal .rv-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding-block: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
-.view-journal .rv-bulk-label { margin-right: auto; }
 .view-journal .rv-status-cell { display: flex; align-items: center; gap: var(--space-xs); }
 .view-journal .rv-conf { color: var(--color-ink-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .view-journal .nf-table .rv-reason { margin-top: var(--space-3xs); max-width: 32ch; white-space: normal; }
@@ -86,6 +126,29 @@
 /* Review queue: confident guesses accepted in one step, above the bulk row */
 .view-journal .rv-queue { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding-block: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
 .view-journal .rv-queue-text { display: flex; flex-direction: column; gap: var(--space-3xs); flex: 1 1 260px; min-width: 0; }
+
+/* Keyboard review: a key legend under the queue, the active row marked in
+   accent (selection), and its numbered picks on a row of their own below it */
+.view-journal .rv-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-md); margin: 0; padding-block: var(--space-xs); border-top: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); color: var(--color-muted); }
+.view-journal .rv-keys span { display: inline-flex; align-items: center; gap: var(--space-2xs); white-space: nowrap; }
+.view-journal kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 var(--space-2xs); border: var(--rule-hair) solid var(--color-rule-2); border-bottom-width: 2px; border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-ink); font: 500 var(--text-xs)/1 var(--font-body); font-variant-numeric: tabular-nums; }
+.view-journal .nf-table tr[data-fp] { cursor: default; }
+/* Selected rows: a lighter accent wash than the keyboard row, which still wins */
+.view-journal .nf-table tr.rv-selected > * { background: color-mix(in oklab, var(--color-accent) 7%, var(--color-paper-2)); }
+.view-journal .nf-table tr.rv-active > * { background: color-mix(in oklab, var(--color-accent) 12%, var(--color-paper-2)); }
+.view-journal .nf-table tr.rv-active > :first-child { box-shadow: inset 3px 0 0 var(--color-accent); }
+.view-journal .nf-table tr.rv-active:focus { outline: none; }
+.view-journal .nf-table tr.rv-active:focus-visible > :first-child { box-shadow: inset 3px 0 0 var(--color-focus); }
+.view-journal .nf-table tr.rv-picks > * { background: color-mix(in oklab, var(--color-accent) 6%, var(--color-paper-2)); padding-block: var(--space-xs); }
+.view-journal .nf-table tr.rv-picks > :first-child { box-shadow: inset 3px 0 0 var(--color-accent); }
+.view-journal .rv-picks-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); white-space: normal; }
+.view-journal .rv-pick { display: inline-flex; align-items: center; gap: var(--space-xs); height: 28px; padding: 0 var(--space-sm) 0 var(--space-2xs); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-2); color: var(--color-ink); font: inherit; font-size: var(--text-sm); cursor: pointer; transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+.view-journal .rv-pick:hover { border-color: var(--color-accent); background: var(--color-paper-3); }
+.view-journal .rv-pick:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.view-journal .rv-pick:active { transform: translateY(1px); }
+.view-journal .rv-pick kbd { border-radius: var(--radius-pill); }
+.view-journal .rv-pick--guess { border-color: var(--color-accent); }
+.view-journal .rv-pick-note { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 
 /* Month close */
 .view-journal .close-toolbar { align-items: flex-end; margin-bottom: 0; }
@@ -102,3 +165,26 @@
 .view-journal .batch-toggle svg { transform: rotate(180deg); }
 .view-journal .batch-toggle[aria-expanded="true"] svg { transform: rotate(270deg); }
 
+
+/* Selection toolbar: rises from the foot of the table while rows are
+   selected and stays in view as the page scrolls. The stack shows up to
+   three cards, the latest selection on top; a new card drops onto it.
+   The nf-rise-in and nf-drop-in keyframes live in theme.css. */
+.view-journal .rv-selbar { position: sticky; bottom: var(--space-md); z-index: var(--z-sticky); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); width: fit-content; max-width: 100%; margin: var(--space-sm) auto 0; padding: var(--space-xs) var(--space-sm); background: var(--color-paper-3); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-panel); box-shadow: var(--shadow-pop); animation: nf-rise-in var(--dur-short) var(--ease-out); }
+.view-journal .rv-selbar[hidden] { display: none; }
+.view-journal .rv-selbar-summary { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.view-journal .rv-selbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.view-journal .rv-selbar-category { width: 200px; }
+.view-journal .rv-selbar-count { display: flex; flex-direction: column; gap: var(--space-3xs); white-space: nowrap; }
+.view-journal .rv-selbar-n { font-weight: 500; }
+.view-journal .rv-selbar-total { font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.view-journal .rv-selbar-hidden { font-size: var(--text-xs); }
+.view-journal .rv-stack { position: relative; flex: none; width: 152px; height: 36px; }
+.view-journal .rv-stack-card { position: absolute; inset-inline: 0; bottom: 0; height: 28px; padding: 0 var(--space-xs); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-control); background: var(--color-paper-2); color: var(--color-ink-2); font: var(--text-xs)/26px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform-origin: 50% 100%; }
+.view-journal .rv-stack-card[data-depth="1"] { transform: translateY(-4px) scale(.95); }
+.view-journal .rv-stack-card[data-depth="2"] { transform: translateY(-8px) scale(.9); }
+.view-journal .rv-stack-card--top { color: var(--color-ink); }
+.view-journal .rv-stack-card--new { animation: nf-drop-in var(--dur-short) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .view-journal .rv-selbar, .view-journal .rv-stack-card--new { animation: none; }
+}
