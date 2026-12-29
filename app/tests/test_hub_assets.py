@@ -7,8 +7,13 @@ three standalone dashboards.
 """
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 _ASSETS = Path(__file__).parent.parent / "src" / "finance_hub" / "assets"
 _VIEW_PREFIXES = {
@@ -29,6 +34,7 @@ def _read(name: str) -> str:
 def test_every_declared_asset_file_exists():
     for name in (
         "chart-theme.js", "shell.html", "theme.css", "tokens.css", "base.css", "hub.js", "settings.js", "combobox.js",
+        "command-bar.js", "as-of.js", "drill-drawer.js", "motion.js", "hold-confirm.js",
         "budget.css", "budget.js",
         "budget-plan.css", "budget-plan.js",
         "portfolio.css", "portfolio.js",
@@ -40,6 +46,17 @@ def test_every_declared_asset_file_exists():
         "plex-mono-400.woff2",
     ):
         assert (_ASSETS / name).is_file(), name
+
+
+def test_server_serves_every_asset_the_shell_loads():
+    """A script or stylesheet the shell names but the server doesn't list is a 404."""
+    shell = _read("shell.html")
+    css = "\n".join(path.read_text(encoding="utf-8") for path in _ASSETS.glob("*.css"))
+    names = set(re.findall(r"/assets/([\w.-]+)", shell + css))
+    assert names, "no assets found in the shell"
+    from finance_hub import server
+
+    assert names - server._ASSETS == set()
 
 
 def test_vendored_fonts_are_woff2():
@@ -169,7 +186,8 @@ def test_tax_year_view_follows_the_contract_and_the_design_tokens():
     js = _read("tax-year.js")
     css = _read("tax-year.css")
     assert "window.HubTaxYear" in js and "init" in js
-    assert "'noface.taxYear'" in js
+    # The year starts from the top bar's "as of" date, not a remembered pick.
+    assert "window.HubAsOf" in js and "'noface.taxYear'" not in js
     assert "schema_version = 1" in js
     assert "method: 'POST'" in js
     for text in ("Not tax advice.", "limits are announced, not final.", "Enter your room", "Enter room",
@@ -201,6 +219,68 @@ def test_tax_year_picks_the_year_from_a_labelled_dropdown():
     assert "<option value=" in js
     assert "button[data-year]" not in js and "data-year=" not in js
 
+def _tax_year_tables(payload: dict) -> dict:
+    """Draw the Taxes tab from one payload in Node; return the tables' HTML."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't installed")
+    harness = Path(__file__).parent / "js" / "tax_year_render.js"
+    run = subprocess.run(
+        [node, str(harness), str(_ASSETS / "tax-year.js")],
+        input=json.dumps(payload), capture_output=True, text=True, timeout=30, check=True,
+    )
+    return json.loads(run.stdout)
+
+
+def _column(html: str, index: int) -> dict[str, str]:
+    """The text of one body column, by account kind."""
+    cells = {}
+    for kind, row in re.findall(r'<tr data-kind="(\w+)"[^>]*>(.*?)</tr>', html, re.S):
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+        cells[kind] = re.sub(r"<[^>]+>", "", tds[index]).strip()
+    return cells
+
+
+def test_tax_year_shows_true_zero_amounts_as_a_dash():
+    """An amount that is exactly 0 reads "—" in a figure, never "None" or "$0"."""
+    payload = json.loads((Path(__file__).parent / "fixtures" / "tax_year_payload.json").read_text(encoding="utf-8"))
+    tables = _tax_year_tables(payload)
+    room_withdrawn = _column(tables["room"], 2)
+    life_withdrawn = _column(tables["lifetime"], 1)
+    assert room_withdrawn["rrsp"] == "—" and room_withdrawn["fhsa"] == "—"
+    assert room_withdrawn["tfsa"] == "$4,000"
+    assert life_withdrawn["rrsp"] == "—" and life_withdrawn["fhsa"] == "—"
+    assert life_withdrawn["tfsa"] == "$10,000"
+    for html in tables.values():
+        assert ">None<" not in html and ">$0<" not in html
+    assert "'None'" not in _read("tax-year.js")
+
+
+def test_every_view_shows_a_true_zero_figure_as_a_dash():
+    """Each view's figure formatters turn an exact zero into a dash, while
+    prose and chart axes keep "$0"."""
+    rules = {
+        "budget.js": ["const money = v => isZero(v) ? '—' : moneyText(v);",
+                      "const cents = v => isZero(v) ? '—' : centsText(v);",
+                      "const signed = v => isZero(v) ? '—' : signedText(v);",
+                      "y:{ticks:{callback:v=>moneyText(v)}}"],
+        "journal.js": ["const money=v=>isZero(v)?'—':moneyText(v);",
+                       "const signedMoney=v=>isZero(v)?'—':"],
+        "portfolio.js": ["const cad = v => isZero(v) ? '—' : CAD.format(v);",
+                         "const signedCad = v => isZero(v) ? '—' :"],
+        "retirement.js": ["const money = value => isZero(value) ? '—' : moneyText(value);",
+                          "ticks:{callback:value => moneyText(value)}"],
+        "budget-plan.js": ["const moneyTotal = value => isZero(value) ? '—' : MONEY_TOTAL.format(value);",
+                           "const gridTotal = value => isZero(value) ? '—' : MONEY_INPUT.format(value);"],
+        "scenarios.js": ["? '—' : SIGNED_MONEY.format(value);"],
+        "tax-year.js": ["Math.abs(Number(value)) >= 0.005 ? moneyText(value) : '—'"],
+    }
+    for name, needles in rules.items():
+        js = _read(name)
+        for needle in needles:
+            assert needle in js, (name, needle)
+
+
 def test_budget_js_calls_the_payload_api_not_a_global():
     js = _read("budget.js")
     assert "/api/budget/payload" in js
@@ -217,10 +297,11 @@ def test_budget_cash_flow_renders_surplus_as_bars():
 def test_budget_balance_sheet_displays_cents_without_changing_other_money_formats():
     js = _read("budget.js")
     assert "const BALANCE_CAD = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',minimumFractionDigits:2,maximumFractionDigits:2});" in js
-    assert "$('asset-total').textContent=BALANCE_CAD.format" in js
-    assert "$('liability-total').textContent=BALANCE_CAD.format" in js
-    assert "<strong>${BALANCE_CAD.format(item.balance||0)}</strong>" in js
-    assert "const money = v => CAD.format(v||0);" in js
+    assert "const centsText = v => BALANCE_CAD.format(v||0);" in js
+    assert "$('asset-total').textContent=cents(B.total_assets)" in js
+    assert "$('liability-total').textContent=cents(B.total_liabilities)" in js
+    assert "<strong>${cents(item.balance)}</strong>" in js
+    assert "const moneyText = v => CAD.format(v||0);" in js
 
 
 def test_budget_category_detail_headings_are_sortable():
@@ -386,7 +467,8 @@ def test_portfolio_value_and_gain_are_headline_tiles():
     assert view.index(stats) < view.index('id="window-start"')
     for label, element_id in (("Total portfolio value", "total-value"), ("Accrued gain", "gain-badge")):
         assert re.search(
-            rf'class="nf-stat-label">{label}</span><span class="nf-stat-value" id="{element_id}"', stats
+            rf'class="nf-stat-label">{label}</span>(?:<button type="button" class="nf-drill pf-drill"[^>]*>)?'
+            rf'<span class="nf-stat-value" id="{element_id}"', stats
         ), label
     assert stats.count('class="nf-stat"') == 7
     assert 'class="header"' not in shell
@@ -480,7 +562,7 @@ def test_retirement_withdrawal_order_shows_sources_and_a_compact_year_table():
     assert table is not None
     assert table.group(0).count("<th ") == 8
     # A start date in the Age cell stretched the column; part years are footnoted.
-    assert "age.textContent = ageLabel(row);" in js
+    assert "open.textContent = ageLabel(row);" in js and "age.append(open);" in js
     assert "sourcesChart.destroy()" in js
     assert "replace(/^-0\\.0$/, '0.0')" in js
     assert "container-type: inline-size" in css
@@ -531,7 +613,7 @@ def test_journal_js_calls_expected_api_endpoints():
     for endpoint in (
         "/api/accounts", "/api/transactions", "/api/rules", "/api/transfers/suggested",
         "/api/import/sniff", "/api/import/mapping", "/api/import/commit",
-        "/api/transactions/categorize", "/api/transactions/status",
+        "/api/transactions/categorize", "/api/transactions/status", "/api/transactions/candidates",
         "/api/transfers/confirm", "/api/transfers/unlink",
         "/api/month-close", "/api/month-close/preview", "/api/month-close/stage",
         "/api/post/preview", "/api/post", "/api/batches",
@@ -642,3 +724,514 @@ def test_settings_drawer_is_wired_into_the_shell():
                   "/api/settings/restart"):
         assert route in js
     assert "noface:update" in js and "noface:update" in _read("hub.js")
+
+
+# ------------------------------------------------ keyboard review and Ctrl+K --
+
+def _node_json(harness: str, script: str, stdin: str = "") -> object:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't installed")
+    run = subprocess.run(
+        [node, str(Path(__file__).parent / "js" / harness), str(_ASSETS / script)],
+        input=stdin, capture_output=True, text=True, timeout=30, check=True,
+    )
+    return json.loads(run.stdout)
+
+
+def test_journal_review_works_from_the_keyboard():
+    """J and K move, Enter accepts the guess, 1 to 9 pick from the ranked
+    categories (only real accounts count), Esc stops; none of it fires in a
+    text field, with Ctrl held, or while a dialog is open."""
+    steps = _node_json("journal_keyboard.js", "journal.js")
+    by = [(s["key"], [c["path"].rsplit("/", 1)[1] for c in s["calls"]], s["active"]) for s in steps]
+    assert by[0] == ("j", ["candidates"], "a")
+    assert steps[0]["picks"] == ["Food", "Dining"]
+    # In a text field, with Ctrl, and under an open dialog the key does nothing.
+    for step in steps[1:4]:
+        assert step["prevented"] is False and step["calls"] == [] and step["active"] == "a"
+    enter = steps[4]
+    assert enter["calls"][0]["body"] == {"fingerprints": ["a"], "category": "Food", "note": "Groceries", "learn": True}
+    assert enter["active"] == "b" and enter["picks"] == ["Dining", "Food"]
+    assert steps[5]["calls"] == []  # row b has no guess to accept
+    pick = steps[6]
+    assert pick["calls"][0]["body"] == {"fingerprints": ["b"], "category": "Food", "note": "", "learn": True}
+    assert pick["active"] == "c"
+    assert by[7][2] == "b"
+    assert steps[8]["calls"] == []  # 9 is past the end of b's picks
+    assert steps[9]["active"] is None and steps[9]["picks"] is None
+    assert steps[10]["calls"] == [] and steps[10]["prevented"] is False
+
+
+def test_review_shows_a_key_legend_and_marks_the_active_row():
+    js = _read("journal.js")
+    css = _read("journal.css")
+    assert 'id="rv-keys"' in js
+    for key in ("<kbd>J</kbd>", "<kbd>K</kbd>", "<kbd>Enter</kbd>", "<kbd>1</kbd> to <kbd>9</kbd>", "<kbd>Esc</kbd>", "<kbd>Ctrl</kbd>+<kbd>K</kbd>"):
+        assert key in js, key
+    assert ".view-journal .nf-table tr.rv-active" in css
+    assert ".view-journal .rv-pick " in css or ".view-journal .rv-pick {" in css
+
+
+def test_review_rows_are_selected_from_the_keyboard_and_stack_on_the_toolbar():
+    """X selects the keyboard row and Shift+J/K select while moving; the
+    toolbar shows only while rows are selected, with the count, the signed
+    total and a stack of up to three cards (the latest on top). C goes to the
+    toolbar's category box, Esc clears the selection before it stops, and the
+    toolbar's Apply and Ignore post every selected row, then clear."""
+    steps = _node_json("journal_selection.js", "journal.js")
+    assert steps[0]["bar"]["hidden"] is True
+    assert steps[1]["selected"] == [] and steps[1]["bar"]["hidden"] is True
+    two = steps[2]
+    assert two["selected"] == ["a"] and two["bar"]["hidden"] is False
+    assert two["bar"]["count"] == "1 selected" and two["bar"]["total"] == "-$50.00"
+    assert two["bar"]["top"] == "EXAMPLE MARKET" and two["bar"]["cards"] == 1 and two["bar"]["dropped"] is True
+    assert steps[3]["active"] == "b" and steps[3]["selected"] == ["a", "b"]
+    assert steps[3]["bar"]["top"] == "NEW PLACE" and steps[3]["bar"]["cards"] == 2
+    four = steps[4]
+    assert four["selected"] == ["a", "b", "c"] and four["bar"]["total"] == "-$65.35" and four["bar"]["cards"] == 3
+    assert steps[5]["selected"] == ["a", "b"] and steps[5]["bar"]["count"] == "2 selected"
+    assert steps[6]["prevented"] is False and steps[6]["selected"] == ["a", "b"]  # typing: ignored
+    assert steps[7]["focused"] == "#rv-bulk-category" and steps[7]["prevented"] is True
+    assert steps[8]["selected"] == [] and steps[8]["bar"]["hidden"] is True and steps[8]["active"] == "c"
+    assert steps[9]["active"] is None
+    assert steps[10]["prevented"] is False and steps[10]["focused"] is None
+    assert steps[12]["active"] == "a" and steps[12]["selected"] == ["a"]  # Shift+K at the top
+    assert steps[13]["active"] == "b" and steps[13]["selected"] == ["a"]  # plain J only moves
+    assert steps[15]["calls"] == [] and steps[15]["selected"] == ["a", "b"]  # not an account
+    apply = steps[16]
+    assert apply["calls"] == [{"path": "/api/transactions/categorize",
+                               "body": {"fingerprints": ["a", "b"], "category": "Dining", "note": "", "learn": True}}]
+    assert apply["selected"] == [] and apply["bar"]["hidden"] is True
+    ignore = steps[19]
+    assert ignore["calls"] == [{"path": "/api/transactions/status", "body": {"fingerprints": ["c"], "status": "ignored"}}]
+    assert ignore["bar"]["hidden"] is True
+    assert all(s["bar"]["unignoreHidden"] for s in steps)  # no ignored row was selected
+
+
+def test_selection_toolbar_is_marked_up_and_respects_reduced_motion():
+    js = _read("journal.js")
+    css = _read("journal.css")
+    assert 'id="rv-selbar" role="region" aria-label="Selected rows" hidden' in js
+    assert 'id="rv-selbar-summary" aria-live="polite"' in js
+    assert 'class="rv-bulk"' not in js and "Apply to selected" not in js
+    for key in ("<kbd>X</kbd> select", "<kbd>Shift</kbd>+<kbd>J</kbd>", "<kbd>C</kbd> category"):
+        assert key in js, key
+    assert ".view-journal .nf-table tr.rv-selected" in css
+    assert css.index("tr.rv-selected > *") < css.index("tr.rv-active > *")  # the keyboard row wins
+    assert "position: sticky" in css.split(".view-journal .rv-selbar {", 1)[1].split("}", 1)[0]
+    reduced = css.split("@media (prefers-reduced-motion: reduce)", 1)[1]
+    assert ".rv-selbar" in reduced and ".rv-stack-card--new" in reduced and "animation: none" in reduced
+    theme = _read("theme.css")
+    for name in ("nf-rise-in", "nf-drop-in"):
+        assert name in css
+        frames = re.search(rf"@keyframes {name} \{{(.*)\}}", theme).group(1)
+        assert set(re.findall(r"([\w-]+):", frames)) <= {"opacity", "transform"}
+
+
+def test_command_bar_finds_tabs_accounts_and_transactions():
+    out = _node_json("command_bar.js", "command-bar.js", json.dumps(["", "tax", "groc", "journal rev", "zzz"]))
+    results = out["results"]
+    assert results[""][:6] == [f"Tab|Go to {t}" for t in ("Report", "Budget", "Portfolio", "Retirement", "Taxes", "Journal")]
+    assert all(not r.startswith("Account|") for r in results[""])
+    assert results["tax"][0] == "Tab|Go to Taxes"
+    assert results["tax"][-1] == "Search|Find transactions: tax"
+    assert results["groc"] == ["Account|Transactions in Groceries", "Search|Find transactions: groc"]
+    assert results["journal rev"][0] == "Journal step|Journal: Review"
+    assert results["zzz"] == ["Search|Find transactions: zzz"]
+    assert out["plainK"] is False and out["ctrlK"] is True and out["openAfterCtrlK"] is True
+    assert out["log"] == [
+        "open", "close", "nav:journal", 'find:{"account":"Groceries"}',
+        "open", "close", "nav:journal", 'find:{"q":"dentist"}',
+        "open", "close", "nav:tax-year",
+    ]
+
+
+def test_command_bar_is_a_modal_dialog_loaded_after_the_hub():
+    shell = _read("shell.html")
+    assert '<dialog class="hub-cmd" id="hub-cmd"' in shell
+    assert 'role="combobox"' in shell and 'role="listbox"' in shell
+    scripts = re.findall(r'<script src="/assets/([\w.-]+)"></script>', shell)
+    assert scripts.index("journal.js") < scripts.index("hub.js") < scripts.index("command-bar.js")
+    theme = _read("theme.css")
+    assert ".hub-cmd::backdrop" in theme
+    # The top bar stays as design.md locks it: six tabs and the Settings button.
+    nav = re.search(r'<nav class="hub-nav"[^>]*>(.*?)</nav>', shell, re.DOTALL).group(1)
+    assert nav.count("<button") == 6
+
+
+# ------------------------------------------------------- one "as of" date --
+
+def test_top_bar_has_one_as_of_date_that_four_tabs_follow():
+    shell = _read("shell.html")
+    top = shell[shell.index('<header class="hub-top">'):shell.index("</header>")]
+    assert '<label for="hub-asof">As of</label>' in top
+    assert '<input class="nf-input" type="date" id="hub-asof"' in top
+    assert 'id="hub-asof-today" hidden>Today</button>' in top
+    assert top.index('id="hub-asof"') < top.index('id="hub-settings-open"')
+    assert shell.index('src="/assets/as-of.js"') < shell.index('src="/assets/budget.js"')
+    # Each tab keeps its own control as an override, with a way back.
+    for follow, js in (("report-asof-follow", "budget.js"), ("pf-asof-follow", "portfolio.js"),
+                       ("ty-asof-follow", "tax-year.js")):
+        assert f'id="{follow}" hidden>Use the top-bar date</button>' in shell, follow
+        assert f"$('{follow}')" in _read(js), follow
+        assert "window.HubAsOf" in _read(js), js
+    retirement = _read("retirement.js")
+    assert "window.HubAsOf" in retirement and "?as_of=" in retirement
+    hub = _read("hub.js")
+    assert "'noface:asof'" in hub
+    for view in ("'budget'", "'portfolio'", "'retirement'", "'tax-year'"):
+        assert view in hub[hub.index("FOLLOWS_AS_OF"):hub.index("'noface:asof'")], view
+    css = _read("theme.css")
+    assert ".hub-asof {" in css and ".asof-follow {" in css
+    design = Path(__file__).parents[2] / "design.md"
+    if design.is_file():  # design.md is not in the public snapshot
+        assert "As of date in the top bar" in design.read_text(encoding="utf-8")
+
+
+def test_as_of_date_defaults_to_today_and_never_goes_past_it():
+    out = _node_json("as_of.js", "as-of.js")
+    steps = {s["label"]: s for s in out["steps"]}
+    assert steps["start"]["get"] == "2026-12-26" and steps["start"]["todayHidden"] is True
+    assert steps["start"]["max"] == "2026-12-26"
+    # Early digits of a typed year don't move the tabs; the date waits to settle.
+    assert steps["typed year 2"]["fired"] == 0
+    assert steps["typed, not settled"]["fired"] == 0
+    assert steps["settled"]["get"] == "2025-06-30" and steps["settled"]["todayHidden"] is False
+    assert steps["settled"]["stored"] == "2025-06-30"
+    assert steps["same date again"]["fired"] == 1  # no change, no redraw
+    assert steps["future"]["get"] == "2026-12-26" and steps["future"]["stored"] is None
+    assert steps["today button"]["get"] == "2026-12-26" and steps["today button"]["todayHidden"] is True
+    assert steps["bad stored value"]["get"] == "2026-12-26"
+    assert [f["date"] for f in out["fired"]] == ["2025-06-30", "2026-12-26", "2024-03-31", "2026-12-26"]
+
+
+def test_taxes_start_from_the_as_of_year_and_keep_a_pick_as_an_override():
+    payload = json.loads((Path(__file__).parent / "fixtures" / "tax_year_payload.json").read_text(encoding="utf-8"))
+    assert payload["years"] == [2025, 2026, 2027]
+    runs = _node_json("tax_year_as_of.js", "tax-year.js", json.dumps(
+        {"payload": payload, "dates": ["2025-06-30", "2024-01-01", "2027-02-01"]}))
+    by = {run["asOf"]: run for run in runs}
+    assert by["2025-06-30"]["urls"][-1] == "/api/tax-year/payload?year=2025"
+    # Before every year offered: the first year offered.
+    assert by["2024-01-01"]["urls"][-1] == "/api/tax-year/payload?year=2025"
+    assert by["2027-02-01"]["urls"][-1] == "/api/tax-year/payload?year=2027"
+    for run in runs:
+        assert run["follow"] is False
+    assert by["2025-06-30"]["followAfterPick"] is True
+    assert by["2025-06-30"]["followAfterReset"] is False
+    assert by["2025-06-30"]["lastUrl"] == "/api/tax-year/payload?year=2025"
+
+
+# ------------------------------------------------------------ drill-downs --
+
+def test_drill_drawer_is_one_shared_sheet_loaded_before_the_views():
+    shell = _read("shell.html")
+    assert shell.count('id="hub-drill"') == 1
+    assert '<aside class="nf-drawer hub-drill" id="hub-drill" hidden role="dialog" aria-modal="true"' in shell
+    assert 'id="hub-drill-close" aria-label="Close details"' in shell
+    scripts = re.findall(r'src="/assets/([\w.-]+)"', shell)
+    for view in ("tax-year.js", "retirement.js", "portfolio.js"):
+        assert scripts.index("drill-drawer.js") < scripts.index(view), view
+    js = _read("drill-drawer.js")
+    # Read-only and local: the drawer draws what the tab already has.
+    assert "fetch(" not in js and "innerHTML" in js and "esc(" in js
+
+
+def test_each_tab_wires_its_figures_to_the_drill_drawer():
+    shell = _read("shell.html")
+    for key in ("value", "gain", "cost"):
+        assert f'data-pf-drill="{key}"' in shell, key
+    assert 'id="surplus-drill"' in shell
+    assert "kind:'operating'" in _read("budget.js")
+    assert "openHoldingsDrill(" in _read("portfolio.js")
+    retirement = _read("retirement.js")
+    assert "onClick:(_event, elements) => { if (elements.length) openYearDrill(" in retirement
+    assert "data-rt-year" in retirement or "dataset.rtYear" in retirement
+    assert "openRoomDrill(" in _read("tax-year.js")
+
+
+def test_tax_room_drill_downs_add_up_to_the_figures():
+    payload = json.loads((Path(__file__).parent / "fixtures" / "tax_year_payload.json").read_text())
+    out = _node_json("tax_year_drill.js", "tax-year.js", json.dumps(payload))
+    accounts = {account["kind"]: account for account in payload["accounts"]}
+    assert out["kinds"] == ["rrsp", "tfsa", "fhsa"]
+    assert len(out["opened"]) == 3
+    for kind, drawer in zip(out["kinds"], out["opened"]):
+        account = accounts[kind]
+        counted = drawer["sections"][0]
+        assert len(counted["rows"]) == len(account["flows"])
+        contributed = counted["totals"][0]
+        assert contributed[0] == "Contributed"
+        money = lambda text: float(text.replace("$", "").replace(",", ""))
+        assert money(contributed[-1]) == pytest.approx(account["contributed"])
+        if account["withdrawn"]:
+            assert money(counted["totals"][1][-1]) == pytest.approx(account["withdrawn"])
+        room = drawer["sections"][1]
+        assert money(room["totals"][0][-1]) == pytest.approx(account["left"])
+
+
+# --------------------------------------------------------- motion polish --
+
+def test_motion_settles_empty_states_bursts_and_stretches_list_ends():
+    """motion.js: an empty state settles in only when rows give way to it (not
+    on load, not from loading, not under reduced motion); the burst draws 12
+    hidden dots and clears them; a list end stretches under 24px and springs
+    back, but never when the page would scroll instead, mid-list, with Ctrl
+    held, or under reduced motion."""
+    out = _node_json("motion.js", "motion.js")
+    assert out["rubber"][:3] == [0, 12, -12] and out["rubber"][3] <= 24
+    assert out["swap"] == {"rowsToEmpty": True, "emptyToEmpty": False, "loadingToEmpty": False,
+                           "rowsToRows": False, "firstDraw": False, "reducedRowsToEmpty": False}
+    assert out["settleDuration"] == 160
+    burst = out["burst"]
+    assert (burst["dots"], burst["layers"], burst["hidden"]) == (12, 1, "true")
+    assert (burst["left"], burst["startLeft"]) == ("115px", "100px")
+    assert burst["cleared"] and burst["zeroSize"] == burst["none"] == burst["reduced"] == 0
+    wheel = out["wheel"]
+    assert all(-24 < v < 0 for v in wheel["pastEnd"]) and wheel["pastEnd"] == sorted(wheel["pastEnd"], reverse=True)
+    assert wheel["stretching"] and wheel["cssVar"].endswith("px")
+    assert wheel["afterRelease"] == {"stretching": False, "cssVar": None}
+    assert 0 < wheel["pastTop"] < 24 and wheel["lines"] < 0
+    for key in ("upAtBottom", "ctrl", "reduced", "midList", "pageScrolls", "notAList"):
+        assert wheel[key] == 0, key
+    assert wheel["pageScrollsButContained"] < 0
+
+
+def test_motion_takes_its_colours_and_timings_from_the_tokens():
+    js = _read("motion.js")
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|oklch\(", js)
+    for name in ("--color-gain", "--color-accent", "--color-warn", "--dur-short", "--dur-burst", "--dur-long"):
+        assert name in js
+    assert "prefers-reduced-motion" in js
+    assert "--dur-burst:" in _read("tokens.css")
+    theme = _read("theme.css")
+    for selector in (".nf-burst", ".nf-stretching > *", ".nf-stretch-release > *"):
+        assert selector in theme
+    assert re.search(r"\.combo-menu \{ overscroll-behavior: contain; \}", theme)
+    shell = _read("shell.html")
+    assert shell.index("/assets/motion.js") < shell.index("/assets/journal.js")
+
+
+def test_journal_review_and_post_use_the_motion_effects():
+    js = _read("journal.js")
+    assert "motion.swap(wrap,reviewTableHtml())" in js
+    assert "if(lastToReview>0&&toReview===0&&stats)motion.burst(" in js
+    assert "motion.burst($('#toast'),'start')" in js
+    assert "globalThis.NFMotion||" in js
+
+
+def test_journal_step_bar_links_import_to_post_and_keeps_setup_apart():
+    shell = _read("shell.html")
+    nav = shell[shell.index('<nav class="jn-steps" id="tabs"'):]
+    nav = nav[:nav.index("</nav>")]
+    steps = re.findall(r'<li class="jn-step" data-step="(\w+)"><button type="button" data-tab="\1"', nav)
+    assert steps == ["import", "transfers", "review", "close", "post"]
+    # One linking line between each pair of steps, none after Post.
+    assert nav.count('class="jn-step-link"') == 4
+    setup = nav[nav.index('class="jn-steps-setup"'):]
+    assert re.findall(r'data-tab="(\w+)"', setup) == ["rules", "accounts"]
+    css = _read("journal.css")
+    # The fill moves by transform only, and stops moving under reduced motion.
+    fill = re.search(r"\.view-journal \.jn-step-fill \{([^}]*)\}", css).group(1)
+    assert "transform: scaleX(0)" in fill and "transition: transform var(--dur-short)" in fill
+    assert re.search(r"prefers-reduced-motion: reduce\) \{[^@]*\.jn-step-fill[^}]*transition: none", css)
+    assert ".jn-step-btn[aria-current=\"step\"] .jn-step-mark" in css
+
+
+def test_journal_step_bar_shows_what_waits_at_each_step():
+    out = _node_json("journal_steps.js", "journal.js")
+    # Ctrl+K lists each step by its label, not its note.
+    assert [t["label"] for t in out["tabs"]] == ["Import", "Transfers", "Review", "Close", "Post", "Rules", "Accounts"]
+    snaps = {s["at"]: s for s in out["snaps"]}
+
+    def at(name):
+        return {s["tab"]: s for s in snaps[name]["steps"]}
+
+    first = at("import")
+    assert first["import"]["current"] == "step" and not any(s["passed"] for s in first.values())
+    assert (first["transfers"]["state"], first["transfers"]["note"]) == ("waiting", "1 pair suggested")
+    assert (first["review"]["state"], first["review"]["note"]) == ("waiting", "2 to review")
+    assert re.fullmatch(r"[A-Z][a-z]+ \d{4}", first["close"]["note"])
+    # One categorized row plus one confirmed transfer pair.
+    assert (first["post"]["state"], first["post"]["note"]) == ("waiting", "2 ready to post")
+    assert [s["mark"] for s in first.values()] == ["1", "2", "3", "4", "5"]
+
+    review = at("review")
+    assert review["review"]["current"] == "step" and review["import"]["current"] is None
+    assert [s["passed"] for s in review.values()] == [True, True, False, False, False]
+
+    # Every row reviewed and no transfers left: those steps are clear, shown by
+    # a check and said in words; the open step keeps its number.
+    transfers = at("transfers")
+    assert (transfers["review"]["state"], transfers["review"]["note"], transfers["review"]["mark"]) == ("clear", "All reviewed", "check")
+    assert (transfers["transfers"]["state"], transfers["transfers"]["note"], transfers["transfers"]["mark"]) == ("clear", "None to match", "2")
+    assert transfers["post"]["note"] == "4 ready to post"
+
+    post = at("post")
+    assert [s["passed"] for s in post.values()] == [True, True, True, True, False]
+    assert post["transfers"]["mark"] == "check"
+
+    rules = snaps["rules"]
+    assert all(s["current"] is None and not s["passed"] for s in rules["steps"])
+    assert rules["setup"] == ["page", None]
+
+
+# ------------------------------------------------------- live field checks --
+
+def test_field_check_rules_say_what_to_enter():
+    """Amounts, dates, accounts, new account names and rule patterns are
+    checked as they are typed; a message shows once the field is left and
+    clears as soon as the entry is fixed."""
+    out = _node_json("field_check.js", "field-check.js")
+    rules = {name: dict((row[0], row[-1]) for row in rows) for name, rows in out["rules"].items() if name != "pattern"}
+    assert rules["amount"] == {
+        "": "Enter an amount.", "84.20": "", "1,234.5": "", "$12": "", ".5": "",
+        "12..5": "Enter an amount like 84.20.", "abc": "Enter an amount like 84.20.",
+        "84.205": "Use at most two decimal places.",
+        "0": "Enter an amount more than 0.", "-3": "Enter an amount more than 0.",
+    }
+    assert rules["amountZero"] == {"0": "", "-0.01": "Enter an amount of 0 or more.", "": "Enter an amount."}
+    assert rules["amountOptional"] == {"": "", "-250": "", "x": "Enter an amount like 84.20."}
+    assert rules["parse"] == {"1,234.50": 1234.5, "$84.2": 84.2, "12..5": None, "": None, "-3": -3}
+    # The clock is fixed at 2026-12-27: a year ahead is the last good day.
+    assert rules["date"] == {
+        "": "Pick a date.", "2026-12-27": "", "2027-12-27": "",
+        "1899-12-31": "Pick a date from 1900 on.",
+        "2027-12-28": "Pick a date no more than a year from today.",
+        "20262-01-01": "Pick a date no more than a year from today.",
+    }
+    assert rules["account"] == {
+        "": "Pick an account.", "Fod": "Pick an account from the list.", "Food": "",
+        "same": "Pick a different account from the other side.", "category": "Pick a category.",
+    }
+    assert rules["name"] == {"": "Enter a name.", "cash": "That name is already an account or category.", "Savings": ""}
+    patterns = {(p, t): message for p, t, message in out["rules"]["pattern"]}
+    assert patterns[("", "contains")] == "Enter a pattern."
+    assert patterns[("COSTCO (", "contains")] == ""
+    assert patterns[("COSTCO (", "regex")].startswith("Check the pattern")
+    assert patterns[("[abc", "regex")].startswith("Check the pattern")
+    # Python-only spellings (inline flags, (?P<name>), \Z) are not flagged.
+    assert patterns[("(?i)costco\\s+(?P<n>\\d+)\\Z", "regex")] == ""
+    assert out["rules"]["toFix"] == ["1 entry to fix", "3 entries to fix"]
+
+    steps = dict(out["steps"])
+    assert steps["drawn"] == {"invalid": "false", "message": ""}
+    assert steps["typing a slip"] == {"invalid": "false", "message": ""}  # quiet until the field is left
+    assert steps["left"] == {"invalid": "true", "message": "Enter an amount like 84.20."}
+    assert steps["fixed"] == {"invalid": "false", "message": ""}
+    assert steps["cleared"] == {"invalid": "true", "message": "Enter an amount."}  # once left, it stays live
+    assert out["bad"] == 2 and out["focusedFirst"] is True and out["secondInvalid"] == "true"
+
+
+def test_manual_entry_checks_fields_live_and_writes_only_when_all_are_fixed():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't installed")
+    run = subprocess.run(
+        [node, str(Path(__file__).parent / "js" / "journal_manual_checks.js"),
+         str(_ASSETS / "field-check.js"), str(_ASSETS / "journal.js")],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    steps = {s["label"]: s for s in json.loads(run.stdout)}
+    assert steps["opened"]["shown"] == {} and steps["opened"]["toFix"] == ""
+    assert steps["typing an account"]["shown"] == {}
+    assert steps["left the account"]["shown"] == {"debit": "Pick an account from the list."}
+    assert steps["left the account"]["toFix"] == "1 entry to fix"
+    assert steps["fixed the account"]["shown"] == {} and steps["fixed the account"]["toFix"] == ""
+    assert steps["same account both sides"]["shown"] == {"credit": "Pick a different account from the other side."}
+    pressed = steps["pressed write with problems"]
+    assert pressed["shown"] == {"amount": "Enter an amount like 84.20.", "note": "Add a note."}
+    assert pressed["toFix"] == "2 entries to fix" and pressed["calls"] == [] and pressed["focused"] == "0.amount"
+    assert steps["all fixed"]["shown"] == {}
+    written = steps["pressed write"]
+    assert written["calls"] == ["/api/journal/manual"]
+    line = written["body"]["lines"][0]
+    assert {k: line[k] for k in ("debit", "credit", "amount", "note")} == {
+        "debit": "Food", "credit": "Chequing", "amount": 1084.2, "note": "Market"}
+    assert "checks" not in line
+
+
+def test_journal_forms_check_before_they_save():
+    js = _read("journal.js")
+    # Every form that writes checks its fields first and stops on a problem.
+    for button, event in (("#mn-write", "hold-check"), ("#mn-write", "hold-confirm"), ("#ru-add", "click"),
+                          ("#ac-add", "click"), ("#close-calculate", "click")):
+        start = js.index(f"$('{button}').addEventListener('{event}'")
+        assert "FC().checkAll(watched)" in js[start:start + 200], (button, event)
+    assert "if(FC().checkAll(watched))return;" in js  # a posted line's Save
+    # Amounts are typed as text, so a slip like "12..5" can be named, not blanked.
+    assert 'type="number" step="0.01"' not in js
+    assert js.count('inputmode="decimal"') >= 4
+    shell = _read("shell.html")
+    assert shell.index('src="/assets/field-check.js"') < shell.index('src="/assets/journal.js"')
+    css = _read("theme.css")
+    assert ".nf-field-error" in css and "prefers-reduced-motion: reduce) { .nf-field-error { animation: none; }" in css
+
+
+# ---------------------------------------------------------- hold to confirm --
+
+def test_hold_to_confirm_needs_a_full_hold_or_two_separate_presses():
+    """Holding for --dur-hold confirms once (the click after it is swallowed);
+    releasing early or sliding off does nothing. One press arms the button
+    ("Press again to ...", announced politely), a second press at least
+    DOUBLE_MS later confirms, a double-click doesn't, and Escape, blur or the
+    timeout put it back. Disabled buttons are left alone."""
+    out = _node_json("hold_confirm.js", "hold-confirm.js")
+    assert out["captureAll"] is True
+    assert out["armed"] == {
+        "text": "Press again to delete", "label": "Press again to delete: Delete scenario Plan A",
+        "armed": True, "holding": False, "confirms": 0,
+        "live": "Press again to delete. This can't be undone.", "stopped": True,
+    }
+    assert out["doubleClick"]["confirms"] == 0 and out["doubleClick"]["armed"] is True
+    second = out["secondPress"]
+    assert second["confirms"] == 1 and second["armed"] is False
+    assert second["text"] == "Delete" and second["label"] == "Delete scenario Plan A"
+    assert out["expired"]["armed"] is False and out["expired"]["label"] is None
+    assert out["rearmed"]["armed"] is True and out["rearmed"]["confirms"] == 0
+    assert out["escaped"]["armed"] is False and out["escaped"]["escapeHandled"] is True
+    assert out["midHold"]["holding"] is True and out["midHold"]["confirms"] == 0
+    assert out["held"]["confirms"] == 1 and out["held"]["armed"] is False and out["held"]["holding"] is False
+    assert out["releasedEarly"]["confirms"] == 0 and out["releasedEarly"]["armed"] is False
+    assert out["earlyThenClick"]["text"] == "Press again to write" and out["earlyThenClick"]["confirms"] == 0
+    assert out["blurred"]["armed"] is False and out["blurred"]["text"] == "Write to workbook"
+    assert out["slidOff"]["confirms"] == 0 and out["slidOff"]["holding"] is False
+    assert out["disabled"]["confirms"] == 0 and out["disabled"]["armed"] is False and out["disabled"]["stopped"] is False
+    assert out["enterRepeatBlocked"] is True
+    refused = out["refused"]
+    assert refused["checks"] == 2 and refused["armed"] is False and refused["holding"] is False and refused["confirms"] == 0
+    assert out["fixedThenPress"]["armed"] is True and out["fixedThenPress"]["confirms"] == 0
+    assert out["liveRegion"] == {"appended": True, "role": "status", "ariaLive": "polite", "className": "visually-hidden"}
+
+
+def test_actions_that_cant_be_undone_use_hold_to_confirm_not_a_pop_up():
+    shell = _read("shell.html")
+    assert shell.index("/assets/hold-confirm.js") < shell.index("/assets/budget.js")
+    budget, journal, scenarios = _read("budget.js"), _read("journal.js"), _read("scenarios.js")
+    for js in (budget, journal, scenarios):
+        assert "confirm(" not in js.replace("hold-confirm", "")
+    holds = re.findall(r'<button[^>]*\bnf-hold\b[^>]*>', budget + journal + scenarios)
+    assert len(holds) == 6
+    for tag in holds:
+        assert re.search(r'data-hold="(delete|write|post)"', tag), tag
+        assert 'title="Hold to ' in tag, tag
+    for marker in ("data-tx-delete", 'id="mn-write"', 'id="post-btn"', "ln-delete", "ru-delete", "data-delete-scenario"):
+        assert any(marker in tag for tag in holds), marker
+    assert "$('tx-body').addEventListener('hold-confirm'" in budget
+    for wiring in ("$('#mn-write').addEventListener('hold-confirm'", "postBtn.addEventListener('hold-confirm'",
+                   "$$('.ln-delete').forEach(btn=>btn.addEventListener('hold-confirm'",
+                   "$$('.ru-delete').forEach(btn=>btn.addEventListener('hold-confirm'"):
+        assert wiring in journal, wiring
+    assert "document.addEventListener('hold-confirm'" in scenarios
+    # The leave-the-tab guards keep the browser's prompt.
+    assert "confirm('Discard unsaved budget changes?')" in _read("hub.js")
+
+
+def test_hold_fill_uses_tokens_and_honours_reduced_motion():
+    tokens, theme = _read("tokens.css"), _read("theme.css")
+    assert re.search(r"--dur-hold:\s*800ms", tokens)
+    rules = theme[theme.index(".nf-hold {"):]
+    assert "transition: transform var(--dur-hold) linear" in rules
+    assert "@media (prefers-reduced-motion: reduce)" in rules
+    assert not re.search(r"\b(?:rgba?|hsla?|oklch)\(|#[0-9a-fA-F]{3,8}\b", rules.split("/* Fields */")[0])

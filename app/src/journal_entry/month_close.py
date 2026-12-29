@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
-from openpyxl import load_workbook
+from budget_dashboard.snapshot import load_snapshot
 
 from budget_dashboard.profile import PROFILE
 
@@ -74,7 +74,7 @@ def _workbook_balances(
     workbook_path: str | Path, cutoff: date
 ) -> tuple[dict[str, str], dict[str, Decimal]]:
     """Resolve closing accounts and calculate their posted balances at cutoff."""
-    wb = load_workbook(workbook_path, read_only=True, data_only=True)
+    wb = load_snapshot(workbook_path)
     try:
         if "Journal" not in wb.sheetnames or "Ledger" not in wb.sheetnames:
             raise ValueError("workbook must contain Journal and Ledger sheets")

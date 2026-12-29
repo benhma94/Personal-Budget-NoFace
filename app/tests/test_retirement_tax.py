@@ -190,3 +190,17 @@ def test_tax_monte_carlo_median_compounds_at_the_entered_return():
     base = next(row for row in result["scenarios"] if row["key"] == "base")
     median = result["probabilistic"]["ending_balance_percentiles"]["p50"]
     assert median == pytest.approx(base["ending_balance"], rel=0.05)
+
+
+def test_each_years_sources_add_up_to_its_uses_for_the_drill_down():
+    """The Retirement drill-down shows a year's sources beside spending, tax and
+    reinvested money; while savings last the two totals are the same."""
+    years = forecast_retirement(_inputs(), start_date=START)["tax"]["years"]
+    funded = [row for row in years if not row["shortfall"]]
+    assert len(funded) > 10
+    for row in funded:
+        sources = (sum(row["withdrawals"].values()) + row["cpp"] + row["oas"]
+                   + row["other_taxable_income"] + row["after_tax_income"])
+        uses = row["spending"] + row["tax"] + row["reinvested"]
+        if sum(row["balances"].values()) > 1.0:
+            assert sources == pytest.approx(uses, abs=0.01), row["age"]

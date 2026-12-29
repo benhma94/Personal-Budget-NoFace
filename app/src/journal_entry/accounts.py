@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from openpyxl import load_workbook
+from budget_dashboard.snapshot import load_snapshot
 
 from budget_dashboard.workbook import (
     ASSET_ACCOUNTS,
@@ -18,7 +18,7 @@ from budget_dashboard.workbook import (
 
 def read_ledger_accounts(workbook_path: str | Path) -> list[str]:
     """Every name in Ledger!A:A, in sheet order. Drives Debit/Credit dropdowns."""
-    wb = load_workbook(workbook_path, read_only=True, data_only=True)
+    wb = load_snapshot(workbook_path)
     try:
         ledger = wb["Ledger"]
         return [

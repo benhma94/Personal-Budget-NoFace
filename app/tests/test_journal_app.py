@@ -202,6 +202,14 @@ def test_add_and_delete_rule(app):
     assert not any(r["pattern"] == "COSTCO" for r in app.rules())
 
 
+def test_add_rule_refuses_a_regex_that_does_not_compile(app):
+    with pytest.raises(ValueError, match="valid regex"):
+        app.add_rule("COSTCO (WHOLESALE", "Shopping", "", match_type="regex")
+    assert not any(r["pattern"].startswith("COSTCO (") for r in app.rules())
+    app.add_rule(r"(?i)costco\s+(?P<store>\d+)", "Shopping", "", match_type="regex")
+    assert any(r["match_type"] == "regex" for r in app.rules())
+
+
 def test_undo_import_deletes_new_rows_and_skips_reviewed(app):
     mapping = {"date_col": "Date", "desc_col": "Description", "amount_col": "Amount"}
     result = app.import_csv(_CSV, account="Rewards Card", mapping=mapping, date_format="%Y-%m-%d")

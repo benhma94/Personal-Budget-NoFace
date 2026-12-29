@@ -115,6 +115,19 @@ def test_retirement_defaults_endpoint_allows_missing_portfolio(retirement_server
     assert data["sources"]["portfolio_as_of"] is None
 
 
+def test_retirement_defaults_endpoint_takes_an_as_of_date(retirement_server):
+    base_url, _ = retirement_server
+
+    status, data = _request(base_url, "GET", "/api/retirement/defaults?as_of=2026-12-31")
+    assert status == 200
+    assert data["sources"]["as_of"] is None  # after the newest data: unchanged
+    assert data["defaults"]["starting_portfolio"] == 500_000
+
+    status, data = _request(base_url, "GET", "/api/retirement/defaults?as_of=not-a-date")
+    assert status == 400
+    assert "as_of" in data["error"]
+
+
 def test_budget_transactions_endpoint_filters_and_returns_row_impact(retirement_server):
     base_url, _ = retirement_server
 
@@ -136,6 +149,7 @@ def test_budget_transactions_endpoint_filters_and_returns_row_impact(retirement_
             "impact_cad": 590.0,
         }],
         "total": 1,
+        "total_impact": 590.0,
         "limit": 100,
         "offset": 0,
     }

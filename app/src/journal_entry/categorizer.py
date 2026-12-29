@@ -204,16 +204,52 @@ class Categorizer:
                               "rule", reason, rule.rule_id)
         return self._from_model(description, amount, account, txn_date)
 
-    def _from_history(
+    def ranked(
+        self,
+        description: str,
+        amount: float,
+        account: str,
+        txn_date: str,
+        rules: list[dict[str, Any]] | None = None,
+        limit: int = 9,
+    ) -> list[dict[str, Any]]:
+        """Up to `limit` categories for one row, best first, for picking by
+        number in keyboard review. The first is the row's guess (the same
+        answer `predict` gives), then the merchant's other past categories by
+        vote, the matching rule, the word model's next best, and last the
+        categories used most often. Each entry is {category, source,
+        confidence}; only the guess carries a confidence."""
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        def add(category: str | None, source: str, confidence: float | None = None) -> None:
+            if category and category not in seen and len(out) < limit:
+                seen.add(category)
+                out.append({"category": category, "source": source, "confidence": confidence})
+
+        guess = self.predict(description, amount, account, txn_date, rules)
+        if guess is not None:
+            add(guess.category, guess.source, guess.confidence)
+        weights, _notes = self._history_weights(description, amount, account, txn_date)
+        for category, _w in weights.most_common():
+            add(category, "history")
+        rule = rules_mod.suggest(description, rules) if rules else None
+        if rule is not None:
+            add(rule.category, "rule")
+        for category in self._model_order(description, amount, account, txn_date):
+            add(category, "model")
+        for category, _n in self.class_counts.most_common():
+            add(category, "common")
+        return out
+
+    def _history_weights(
         self, description: str, amount: float, account: str, txn_date: str
-    ) -> tuple[Prediction, int] | None:
-        examples = self.by_merchant.get(merchant_key(description))
-        if not examples:
-            return None
-        day = _day(txn_date)
+    ) -> tuple[Counter, dict[str, Counter]]:
+        """Each past category's vote for this row, and the notes behind it."""
         weights: Counter = Counter()
         notes: dict[str, Counter] = defaultdict(Counter)
-        for ex in examples:
+        day = _day(txn_date)
+        for ex in self.by_merchant.get(merchant_key(description), []):
             w = _amount_similarity(amount, ex.amount)
             w *= 1.0 if ex.account == account else 0.6
             w *= 1.0 if (ex.amount > 0) == (amount > 0) else 0.25
@@ -221,6 +257,42 @@ class Categorizer:
             w *= _recency(ex.txn_date, self.today)
             weights[ex.category] += w
             notes[ex.category][ex.note] += w
+        return weights, notes
+
+    def _model_order(self, description: str, amount: float, account: str, txn_date: str) -> list[str]:
+        """Categories by the word model's score, best first; empty when the
+        model has nothing to go on (fewer than two categories, or no word of
+        the description seen before)."""
+        if len(self.class_counts) < 2:
+            return []
+        feats = _features(description, amount, account, txn_date)
+        if not any(f in self.vocabulary for f in feats if f.startswith("w:")):
+            return []
+        scores = self._log_scores(feats)
+        return sorted(scores, key=lambda c: (-scores[c], c))
+
+    def _log_scores(self, feats: list[str]) -> dict[str, float]:
+        total = self.size
+        vocab = len(self.vocabulary) + 1
+        log_scores: dict[str, float] = {}
+        for category, count in self.class_counts.items():
+            score = math.log(count / total)
+            denom = self.feature_totals[category] + vocab
+            counts = self.feature_counts[category]
+            for feat in feats:
+                # Words carry the merchant; weigh them above the context features.
+                weight = 1.0 if feat.startswith("w:") else 0.5
+                score += weight * math.log((counts[feat] + 1) / denom)
+            log_scores[category] = score
+        return log_scores
+
+    def _from_history(
+        self, description: str, amount: float, account: str, txn_date: str
+    ) -> tuple[Prediction, int] | None:
+        examples = self.by_merchant.get(merchant_key(description))
+        if not examples:
+            return None
+        weights, notes = self._history_weights(description, amount, account, txn_date)
         total = sum(weights.values())
         if total <= 0:
             return None
@@ -243,18 +315,7 @@ class Categorizer:
         words = [f for f in feats if f.startswith("w:")]
         if not words or not any(w in self.vocabulary for w in words):
             return None  # nothing it recognises beyond account/amount: no guess
-        total = self.size
-        vocab = len(self.vocabulary) + 1
-        log_scores: dict[str, float] = {}
-        for category, count in self.class_counts.items():
-            score = math.log(count / total)
-            denom = self.feature_totals[category] + vocab
-            counts = self.feature_counts[category]
-            for feat in feats:
-                # Words carry the merchant; weigh them above the context features.
-                weight = 1.0 if feat.startswith("w:") else 0.5
-                score += weight * math.log((counts[feat] + 1) / denom)
-            log_scores[category] = score
+        log_scores = self._log_scores(feats)
         peak = max(log_scores.values())
         exp = {c: math.exp(s - peak) for c, s in log_scores.items()}
         norm = sum(exp.values())

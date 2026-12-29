@@ -6,7 +6,11 @@ window.HubRetirement = (() => {
   const CAD = new Intl.NumberFormat('en-CA', {style:'currency', currency:'CAD', maximumFractionDigits:0});
   const MONEY_INPUT = new Intl.NumberFormat('en-CA', {minimumFractionDigits:2, maximumFractionDigits:2});
   const $ = id => document.getElementById(id);
-  const money = value => CAD.format(Number(value) || 0);
+  // Figures show a true zero as a dash; prose and chart axes keep $0.
+  const isZero = value => !(Math.abs(Number(value)) >= 0.005);
+  const moneyText = value => CAD.format(Number(value) || 0);
+  const money = value => isZero(value) ? '—' : moneyText(value);
+  const perUnit = (value, unit) => isZero(value) ? '—' : money(value) + unit;
   // A tiny negative rounds to "-0.0"; show it as plain zero.
   const percent = value => value == null ? '—' : (Number(value) * 100).toFixed(1).replace(/^-0\.0$/, '0.0') + '%';
   const FIELDS = {
@@ -206,7 +210,7 @@ window.HubRetirement = (() => {
       const total = tax.accounts.registered + tax.accounts.tfsa + tax.accounts.non_registered;
       const portfolio = inputNumber($('rt-portfolio'));
       if (total > 0 && Number.isFinite(portfolio) && differs(total, portfolio, 1)) {
-        mix = `Accounts add up to ${money(total)}; the mix is scaled to the ${money(portfolio)} starting portfolio.`;
+        mix = `Accounts add up to ${moneyText(total)}; the mix is scaled to the ${moneyText(portfolio)} starting portfolio.`;
       } else if (total <= 0) {
         mix = 'No account balances entered: the portfolio is treated as non-registered at cost.';
       }
@@ -611,12 +615,12 @@ window.HubRetirement = (() => {
     $('rt-cpp-adjustment').textContent = timingAdjustment(
       estimate.cppMonths, basis.cpp_early_reduction_per_month, basis.cpp_deferral_increase_per_month,
     );
-    $('rt-cpp-monthly').textContent = `${money(estimate.cppMonthly)}/mo`;
+    $('rt-cpp-monthly').textContent = perUnit(estimate.cppMonthly, '/mo');
     $('rt-oas-adjustment').textContent = timingAdjustment(
       estimate.oasMonths, 0, basis.oas_deferral_increase_per_month,
     );
-    $('rt-oas-monthly').textContent = `${money(estimate.oasMonthly)}/mo`;
-    $('rt-benefit-annual').textContent = `${money(estimate.annual)}/yr`;
+    $('rt-oas-monthly').textContent = perUnit(estimate.oasMonthly, '/mo');
+    $('rt-benefit-annual').textContent = perUnit(estimate.annual, '/yr');
     return estimate;
   }
 
@@ -646,8 +650,8 @@ window.HubRetirement = (() => {
     const months = source.savings_rate_window_months;
     $('rt-contribution-source').textContent =
       `Defaults to a ${percent(source.average_savings_rate)} average savings rate over the last `
-      + `${months} month${months === 1 ? '' : 's'} × ${money(source.annualized_income)} annualized income `
-      + `= ${money(defaults.annual_contribution)}/yr.`;
+      + `${months} month${months === 1 ? '' : 's'} × ${moneyText(source.annualized_income)} annualized income `
+      + `= ${moneyText(defaults.annual_contribution)}/yr.`;
   }
 
   function renderSources() {
@@ -657,7 +661,8 @@ window.HubRetirement = (() => {
     $('rt-source-ytd').textContent = money(source.ytd_spending);
     $('rt-source-annualized').textContent = money(defaults.annual_spending);
     $('rt-portfolio-asof').textContent = source.portfolio_as_of
-      ? `As of ${formatDate(source.portfolio_as_of)}` : 'No portfolio cache found';
+      ? `As of ${formatDate(source.portfolio_as_of)}`
+      : (source.as_of ? `No portfolio value on or before ${formatDate(source.as_of)}` : 'No portfolio cache found');
     if (source.portfolio_generated_at) $('rt-portfolio-asof').title = `Generated ${formatDate(source.portfolio_generated_at, true)}`;
     $('rt-budget-asof').textContent = `Through ${formatDate(source.budget_as_of)}`;
     $('rt-annualization-note').textContent = `${source.elapsed_days} of ${source.days_in_year} calendar days`;
@@ -677,7 +682,7 @@ window.HubRetirement = (() => {
       ? 'No portfolio cache found'
       : `${percent(taxExempt.share_of_portfolio)} of portfolio · TFSA + non-registered cost base`;
     $('rt-tax-exempt-card').title = taxExempt.total_value == null ? ''
-      : `TFSA ${money(taxExempt.tfsa_value)} + non-registered cost base ${money(taxExempt.non_registered_cost_base)}. Informational only; this does not change the forecast tax assumption.`;
+      : `TFSA ${moneyText(taxExempt.tfsa_value)} + non-registered cost base ${moneyText(taxExempt.non_registered_cost_base)}. Informational only; this does not change the forecast tax assumption.`;
     renderContributionSource();
     renderSourceStatus();
   }
@@ -700,8 +705,8 @@ window.HubRetirement = (() => {
     $(prefix + '-runway').textContent = runwayText(scenario.depletion_months, data);
     $(prefix + '-return').textContent = `${percent(scenario.nominal_return)} nominal · ${percent(scenario.real_return)} real`;
     $(prefix + '-note').textContent = scenario.depletion_months == null
-      ? `${money(scenario.retirement_start_balance)} at retirement · ${money(scenario.ending_balance)} remains on ${formatDate(data.plan_end_date)}`
-      : `${money(scenario.retirement_start_balance)} at retirement · reaches zero around ${formatDate(scenario.depletion_date)}`;
+      ? `${moneyText(scenario.retirement_start_balance)} at retirement · ${moneyText(scenario.ending_balance)} remains on ${formatDate(data.plan_end_date)}`
+      : `${moneyText(scenario.retirement_start_balance)} at retirement · reaches zero around ${formatDate(scenario.depletion_date)}`;
   }
 
   function elapsedYears(start, end) {
@@ -820,7 +825,7 @@ window.HubRetirement = (() => {
             grid:{display:false},
             ticks:{callback:value => baseAge == null ? Math.round(value) + 'y' : Math.round(baseAge + value)},
           },
-          y:{beginAtZero:true, grid:{color:NFChart.color('grid')}, ticks:{callback:value => money(value)}},
+          y:{beginAtZero:true, grid:{color:NFChart.color('grid')}, ticks:{callback:value => moneyText(value)}},
         },
       },
     });
@@ -842,7 +847,7 @@ window.HubRetirement = (() => {
     const spending = data.summary.annual_spending_at_retirement;
     const income = data.summary.annual_income_at_retirement;
     $('rt-withdrawal-basis').textContent = spending != null && income != null
-      ? `At retirement (${formatDate(data.retirement_start_date)}): ${money(spending)}/yr spending minus ${money(income)}/yr income, including CPP/OAS payable by that date. Benefits starting later reduce future draws from their start dates.`
+      ? `At retirement (${formatDate(data.retirement_start_date)}): ${moneyText(spending)}/yr spending minus ${moneyText(income)}/yr income, including CPP/OAS payable by that date. Benefits starting later reduce future draws from their start dates.`
       : `At retirement (${formatDate(data.retirement_start_date)}), using income active on that date. Restart NOFACE to see the spending and income breakdown.`;
     $('rt-net-gap').textContent = money(data.summary.net_spending_gap);
     $('rt-gross-draw').textContent = money(data.summary.gross_annual_draw);
@@ -886,10 +891,63 @@ window.HubRetirement = (() => {
   const isPartYear = row => row.fraction < .999;
   const ageLabel = row => row.age + (isPartYear(row) ? '*' : '');
 
+  // The years and order last drawn, so a bar or a Tax by year row can open
+  // that year in the drill-down drawer without another forecast.
+  let drillYears = [], drillOrder = '';
+
+  // One year in the drill-down drawer: each source of money (they add up to
+  // the bar), where it went (spending, tax, reinvested RRIF minimum), any
+  // part the savings did not cover, and the balances left at year end.
+  function openYearDrill(index) {
+    const row = drillYears[index];
+    if (!row || !window.HubDrill) return;
+    const nonZero = item => Math.abs(item[1]) >= .5;
+    const sources = [
+      ['Non-registered', row.withdrawals.non_registered],
+      ['RRSP / RRIF', row.withdrawals.registered],
+      ['TFSA', row.withdrawals.tfsa],
+      ['CPP', row.cpp],
+      ['OAS', row.oas],
+      ['Other taxable income', row.other_taxable_income],
+      ['After-tax income', row.after_tax_income],
+    ];
+    const used = [
+      ['Spending', row.spending],
+      [`Tax (${percent(row.average_tax_rate)} average, ${percent(row.marginal_rate)} marginal)`, row.tax],
+      ['Reinvested RRIF minimum', row.reinvested],
+    ];
+    const sourceTotal = sources.reduce((sum, item) => sum + item[1], 0);
+    const usedTotal = used.reduce((sum, item) => sum + item[1], 0);
+    const gap = usedTotal - sourceTotal;
+    const sourceRows = sources.filter(nonZero);
+    if (gap >= .5) sourceRows.push(['Not covered by savings', gap]);
+    const balances = [
+      ['RRSP / RRIF', row.balances.registered],
+      ['Non-registered', row.balances.non_registered],
+      ['TFSA', row.balances.tfsa],
+    ];
+    const balanceTotal = balances.reduce((sum, item) => sum + item[1], 0);
+    const columns = [{label:'Item'}, {label:'Amount', num:true}];
+    const asCells = item => [item[0], moneyText(item[1])];
+    window.HubDrill.open({
+      title: `Age ${row.age}`,
+      summary: `From ${formatDate(row.date)}${isPartYear(row) ? ' · part year' : ''} · base return, ${drillOrder}`,
+      sections: [
+        {heading:'Where the money comes from', columns, rows:sourceRows.map(asCells),
+          totals:[['Total', moneyText(sourceTotal + Math.max(gap, 0))]]},
+        {heading:'Where it goes', columns, rows:used.filter(nonZero).map(asCells), totals:[['Total', moneyText(usedTotal)]]},
+        {heading:'Balances at year end', columns, rows:balances.map(asCells),
+          totals:[['Total', row.shortfall ? 'Runs out' : moneyText(balanceTotal)]]},
+      ],
+      note: gap >= .5 ? 'Savings run short this year, so part of the spending and tax is not covered.' : '',
+    });
+  }
+
   function renderSourcesChart(tax, orderLabel) {
     if (sourcesChart) sourcesChart.destroy();
     sourcesChart = null;
     const years = tax ? tax.years : [];
+    drillYears = years; drillOrder = orderLabel;
     $('rt-sources').hidden = !years.length;
     if (!years.length) return;
     // One 16px row per year, plus room for the legend and the dollar axis.
@@ -906,6 +964,8 @@ window.HubRetirement = (() => {
       options:{
         indexAxis:'y', responsive:true, maintainAspectRatio:false, animation:false,
         interaction:{mode:'index', axis:'y', intersect:false},
+        onClick:(_event, elements) => { if (elements.length) openYearDrill(elements[0].index); },
+        onHover:(event, elements) => { if (event.native) event.native.target.style.cursor = elements.length ? 'pointer' : ''; },
         plugins:{
           legend:{position:'top', align:'start'},
           tooltip:{
@@ -918,7 +978,7 @@ window.HubRetirement = (() => {
           },
         },
         scales:{
-          x:{stacked:true, beginAtZero:true, grid:{color:NFChart.color('grid')}, ticks:{maxTicksLimit:6, callback:value => money(value)}},
+          x:{stacked:true, beginAtZero:true, grid:{color:NFChart.color('grid')}, ticks:{maxTicksLimit:6, callback:value => moneyText(value)}},
           y:{stacked:true, grid:{display:false}, ticks:{autoSkip:false}},
         },
       },
@@ -968,11 +1028,18 @@ window.HubRetirement = (() => {
     $('rt-years-partial').hidden = !partYears.length;
     $('rt-years-partial').textContent = partYears.length
       ? `* Part year: ${partYears.map(row => `${row.age} from ${formatDate(row.date)}`).join('; ')}.` : '';
-    $('rt-years-rows').replaceChildren(...tax.years.map(row => {
+    $('rt-years-rows').replaceChildren(...tax.years.map((row, index) => {
       const tr = document.createElement('tr');
       const age = document.createElement('th');
       age.scope = 'row';
-      age.textContent = ageLabel(row);
+      // The age opens the year in the drill-down drawer.
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'nf-drill';
+      open.dataset.rtYear = String(index);
+      open.textContent = ageLabel(row);
+      open.setAttribute('aria-label', `Age ${row.age}: show where the money comes from`);
+      age.append(open);
       const balance = row.balances.registered + row.balances.non_registered + row.balances.tfsa;
       const taxCell = cell(money(row.tax));
       const rates = document.createElement('span');
@@ -1033,6 +1100,10 @@ window.HubRetirement = (() => {
   }
 
   function wire() {
+    $('rt-years-rows').addEventListener('click', event => {
+      const button = event.target.closest('[data-rt-year]');
+      if (button) openYearDrill(Number(button.dataset.rtYear));
+    });
     $('rt-form').addEventListener('submit', event => event.preventDefault());
     $('rt-form').querySelectorAll('input').forEach(input => input.addEventListener('input', scheduleForecast));
     $('rt-form').querySelectorAll('select').forEach(input => input.addEventListener('change', () => {
@@ -1091,13 +1162,16 @@ window.HubRetirement = (() => {
   async function init() {
     if (!wired) { wire(); wired = true; }
     try {
-      const response = await fetch('/api/retirement/defaults');
+      // The sources follow the top bar's "as of" date when it is in the past.
+      const asOf = window.HubAsOf && !window.HubAsOf.isToday() ? window.HubAsOf.get() : null;
+      const response = await fetch('/api/retirement/defaults' + (asOf ? `?as_of=${encodeURIComponent(asOf)}` : ''));
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Couldn\'t load retirement data. Reload the page to try again.');
       if (data.defaults.annual_volatility == null) {
         throw new Error('This tab needs a fresh start: restart NOFACE, then reload this page.');
       }
       live = data;
+      $('rt-error').textContent = '';
       renderTaxOptions();
       renderSources();
       const saved = loadSaved() || {};

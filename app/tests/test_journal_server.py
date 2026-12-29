@@ -846,3 +846,33 @@ def test_accept_suggestions_via_http(running_server):
     assert status == 200 and result == {"accepted": 1}
     status, refreshed = _request(base_url, "POST", "/api/transactions/resuggest", {})
     assert status == 200 and refreshed["queued"] == 0
+
+
+def test_candidates_rank_one_row_for_keyboard_review_via_http(running_server):
+    base_url, _ = running_server
+    csv_text = ("Date,Description,Amount\n2026-08-01,EXAMPLE MARKET #1042,-41.20\n"
+                "2026-08-02,EXAMPLE MARKET #1042,-38.10\n2026-08-03,METRO TRANSIT,-3.35\n")
+    status, sniff = _request(base_url, "POST", "/api/import/sniff", {"text": csv_text})
+    _request(base_url, "POST", "/api/import/mapping", {
+        "header_signature": sniff["header_signature"], "label": "test", "default_account": "Rewards Card",
+        "mapping": {"date_col": "Date", "desc_col": "Description", "amount_col": "Amount"},
+        "date_format": "%Y-%m-%d",
+    })
+    status, commit = _request(base_url, "POST", "/api/import/commit", {
+        "text": csv_text, "header_signature": sniff["header_signature"],
+    })
+    rows = commit["rows"]
+    _request(base_url, "POST", "/api/transactions/categorize", {
+        "fingerprints": [rows[0]["fingerprint"]], "category": "Food", "note": "",
+    })
+    status, result = _request(base_url, "POST", "/api/transactions/candidates",
+                              {"fingerprint": rows[1]["fingerprint"]})
+    assert status == 200
+    assert result["candidates"][0]["category"] == "Food"
+    assert result["candidates"][0]["confidence"] is not None
+
+    status, data = _request(base_url, "POST", "/api/transactions/candidates", {"fingerprint": "nope"})
+    assert status == 400 and "error" in data
+    status, data = _request(base_url, "POST", "/api/transactions/candidates",
+                            {"fingerprint": rows[1]["fingerprint"], "limit": 12})
+    assert status == 400 and "error" in data

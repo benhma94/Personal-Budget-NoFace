@@ -33,6 +33,11 @@
       <button data-view="tax-year">Taxes</button>
       <button data-view="journal">Journal</button>
     </nav>
+    <div class="hub-asof" role="group" aria-label="As of date for Report, Portfolio, Retirement and Taxes">
+      <label for="hub-asof">As of</label>
+      <input class="nf-input" type="date" id="hub-asof" title="Report, Portfolio, Retirement and Taxes follow this date">
+      <button type="button" class="nf-btn nf-btn--text hub-asof-today" id="hub-asof-today" hidden>Today</button>
+    </div>
     <button type="button" class="nf-btn nf-btn--icon hub-settings-open" id="hub-settings-open" aria-label="Settings" aria-haspopup="dialog" aria-controls="hub-settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.16 6.40 L14.90 6.82 L14.90 9.18 L13.16 9.60 L12.78 10.52 L13.72 12.04 L12.04 13.72 L10.52 12.78 L9.60 13.16 L9.18 14.90 L6.82 14.90 L6.40 13.16 L5.48 12.78 L3.96 13.72 L2.28 12.04 L3.22 10.52 L2.84 9.60 L1.10 9.18 L1.10 6.82 L2.84 6.40 L3.22 5.48 L2.28 3.96 L3.96 2.28 L5.48 3.22 L6.40 2.84 L6.82 1.10 L9.18 1.10 L9.60 2.84 L10.52 3.22 L12.04 2.28 L13.72 3.96 L12.78 5.48Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
   </div>
 </header>
@@ -107,6 +112,7 @@
       </div>
       <div class="nf-controls">
         <div class="nf-field" id="period-control"><label for="period">Report month</label><input class="nf-input" type="month" id="period"></div>
+        <button type="button" class="nf-btn nf-btn--text asof-follow" id="report-asof-follow" hidden>Use the top-bar date</button>
         <div class="custom-controls" id="custom-controls">
           <div class="nf-field"><label for="custom-start">From month</label><input class="nf-input" type="month" id="custom-start"></div>
           <div class="nf-field"><label for="custom-end">To month</label><input class="nf-input" type="month" id="custom-end"></div>
@@ -138,7 +144,7 @@
         <div class="income-combined"><span>Income incl. investment gain / loss</span><strong id="income-combined"></strong></div>
       </div>
       <button type="button" class="nf-stat drill-trigger" id="spending-drill"><span class="nf-stat-label label">Spending</span><span class="nf-stat-value value" id="spending"></span><span class="nf-stat-note compare" id="spending-cmp"></span></button>
-      <div class="nf-stat"><div class="nf-stat-label label">Operating surplus / deficit</div><div class="nf-stat-value value" id="surplus"></div><div class="nf-stat-note compare" id="surplus-cmp"></div></div>
+      <button type="button" class="nf-stat drill-trigger" id="surplus-drill"><span class="nf-stat-label label">Operating surplus / deficit</span><span class="nf-stat-value value" id="surplus"></span><span class="nf-stat-note compare" id="surplus-cmp"></span></button>
       <div class="nf-stat"><div class="nf-stat-label label">Savings rate</div><div class="nf-stat-value value" id="saving-rate"></div><div class="rate-basis">of operating income</div><div class="nf-stat-note compare" id="saving-cmp"></div></div>
       <div class="nf-stat"><div class="nf-stat-label label">Net worth</div><div class="nf-stat-value value" id="networth"></div><div class="nf-stat-note compare" id="networth-cmp"></div></div>
     </section>
@@ -221,9 +227,9 @@
 
     <div id="pf-content" class="pf-content" hidden>
       <section class="nf-stats pf-summary" aria-label="Portfolio summary">
-        <div class="nf-stat"><span class="nf-stat-label">Total portfolio value</span><span class="nf-stat-value" id="total-value">—</span></div>
-        <div class="nf-stat"><span class="nf-stat-label">Accrued gain</span><span class="nf-stat-value" id="gain-badge">—</span></div>
-        <div class="nf-stat"><span class="nf-stat-label">Total cost base</span><span class="nf-stat-value" id="card-cost-base">—</span></div>
+        <div class="nf-stat"><span class="nf-stat-label">Total portfolio value</span><button type="button" class="nf-drill pf-drill" data-pf-drill="value" aria-label="Total portfolio value: show the holdings behind it"><span class="nf-stat-value" id="total-value">—</span></button></div>
+        <div class="nf-stat"><span class="nf-stat-label">Accrued gain</span><button type="button" class="nf-drill pf-drill" data-pf-drill="gain" aria-label="Accrued gain: show the holdings behind it"><span class="nf-stat-value" id="gain-badge">—</span></button></div>
+        <div class="nf-stat"><span class="nf-stat-label">Total cost base</span><button type="button" class="nf-drill pf-drill" data-pf-drill="cost" aria-label="Total cost base: show the holdings behind it"><span class="nf-stat-value" id="card-cost-base">—</span></button></div>
         <div class="nf-stat"><span class="nf-stat-label">Since-inception annualized return</span><span class="nf-stat-value" id="card-total-return">—</span><span class="nf-stat-note">Money-weighted</span></div>
         <div class="nf-stat"><span class="nf-stat-label">1Y return</span><span class="nf-stat-value" id="card-one-year">—</span><span class="nf-stat-note">Money-weighted</span></div>
         <div class="nf-stat"><span class="nf-stat-label">YTD return</span><span class="nf-stat-value" id="card-ytd">—</span><span class="nf-stat-note">Money-weighted</span></div>
@@ -240,6 +246,7 @@
           <div class="window-range">
             <div class="nf-field"><label for="window-start">From</label><input class="nf-input" type="date" id="window-start"></div>
             <div class="nf-field"><label for="window-end">To</label><input class="nf-input" type="date" id="window-end"></div>
+            <button type="button" class="nf-btn nf-btn--text asof-follow" id="pf-asof-follow" hidden>Use the top-bar date</button>
             <div class="nf-seg quick-ranges" role="group" aria-label="Quick ranges">
               <button type="button" class="range-button" data-range="ytd" aria-pressed="false">YTD</button>
               <button type="button" class="range-button" data-range="1y" aria-pressed="false">1Y</button>
@@ -611,6 +618,7 @@
       </div>
       <div class="nf-controls">
         <div class="nf-field ty-years" id="ty-years" hidden><label for="ty-year">Tax year</label><select class="nf-input ty-year-select" id="ty-year"></select></div>
+        <button type="button" class="nf-btn nf-btn--text asof-follow" id="ty-asof-follow" hidden>Use the top-bar date</button>
         <button type="button" class="nf-btn" id="ty-edit" aria-expanded="false" aria-controls="ty-form" disabled>Edit room</button>
       </div>
     </header>
@@ -679,14 +687,18 @@
         <div class="nf-status" id="workbook-status" role="status">Loading…</div>
       </div>
     </header>
-    <nav class="nf-tabs jn-tabs" id="tabs" aria-label="Journal steps">
-      <button type="button" data-tab="import" class="active" aria-current="page">Import</button>
-      <button type="button" data-tab="transfers">Transfers</button>
-      <button type="button" data-tab="review">Review</button>
-      <button type="button" data-tab="close">Close</button>
-      <button type="button" data-tab="post">Post</button>
-      <button type="button" data-tab="rules">Rules</button>
-      <button type="button" data-tab="accounts">Accounts</button>
+    <nav class="jn-steps" id="tabs" aria-label="Journal steps">
+      <ol class="jn-steps-list">
+        <li class="jn-step" data-step="import"><button type="button" data-tab="import" data-label="Import" class="jn-step-btn active" aria-current="step"><span class="jn-step-mark" aria-hidden="true">1</span><span class="jn-step-text"><span class="jn-step-label">Import</span><span class="jn-step-note"></span></span></button><span class="jn-step-link" aria-hidden="true"><span class="jn-step-fill"></span></span></li>
+        <li class="jn-step" data-step="transfers"><button type="button" data-tab="transfers" data-label="Transfers" class="jn-step-btn"><span class="jn-step-mark" aria-hidden="true">2</span><span class="jn-step-text"><span class="jn-step-label">Transfers</span><span class="jn-step-note"></span></span></button><span class="jn-step-link" aria-hidden="true"><span class="jn-step-fill"></span></span></li>
+        <li class="jn-step" data-step="review"><button type="button" data-tab="review" data-label="Review" class="jn-step-btn"><span class="jn-step-mark" aria-hidden="true">3</span><span class="jn-step-text"><span class="jn-step-label">Review</span><span class="jn-step-note"></span></span></button><span class="jn-step-link" aria-hidden="true"><span class="jn-step-fill"></span></span></li>
+        <li class="jn-step" data-step="close"><button type="button" data-tab="close" data-label="Close" class="jn-step-btn"><span class="jn-step-mark" aria-hidden="true">4</span><span class="jn-step-text"><span class="jn-step-label">Close</span><span class="jn-step-note"></span></span></button><span class="jn-step-link" aria-hidden="true"><span class="jn-step-fill"></span></span></li>
+        <li class="jn-step" data-step="post"><button type="button" data-tab="post" data-label="Post" class="jn-step-btn"><span class="jn-step-mark" aria-hidden="true">5</span><span class="jn-step-text"><span class="jn-step-label">Post</span><span class="jn-step-note"></span></span></button></li>
+      </ol>
+      <div class="jn-steps-setup" role="group" aria-label="Setup">
+        <button type="button" data-tab="rules" data-label="Rules" class="jn-setup-btn">Rules</button>
+        <button type="button" data-tab="accounts" data-label="Accounts" class="jn-setup-btn">Accounts</button>
+      </div>
     </nav>
     <div class="jn-content" id="view">
       <section class="nf-panel" aria-label="Loading the journal">
@@ -708,6 +720,13 @@
     <button type="button" class="nf-btn nf-btn--text nf-btn--sm" id="hub-update-check">Check for updates</button>
   </div>
 </footer>
+
+<div class="nf-drawer-backdrop" id="hub-drill-backdrop"></div>
+<aside class="nf-drawer hub-drill" id="hub-drill" hidden role="dialog" aria-modal="true" aria-labelledby="hub-drill-title">
+  <header class="hub-drill-head"><div><h2 id="hub-drill-title">Details</h2><div class="hub-drill-summary" id="hub-drill-summary"></div></div><button type="button" class="nf-btn nf-btn--icon" id="hub-drill-close" aria-label="Close details"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></header>
+  <div class="hub-drill-body" id="hub-drill-body"></div>
+  <p class="nf-note hub-drill-note" id="hub-drill-note" hidden></p>
+</aside>
 
 <div class="nf-drawer-backdrop" id="hub-settings-backdrop"></div>
 <aside class="nf-drawer hub-settings" id="hub-settings" hidden role="dialog" aria-modal="true" aria-labelledby="hub-settings-title">
@@ -759,10 +778,23 @@
   </div>
 </aside>
 
+<dialog class="hub-cmd" id="hub-cmd" aria-label="Go to anything">
+  <div class="hub-cmd-field">
+    <input class="nf-input hub-cmd-input" id="hub-cmd-input" type="text" role="combobox" aria-label="Go to a tab, an account or a search" aria-expanded="true" aria-controls="hub-cmd-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Type a tab, an account, or text to find">
+  </div>
+  <ul class="hub-cmd-list" id="hub-cmd-list" role="listbox" aria-label="Results"></ul>
+  <p class="hub-cmd-foot"><span><kbd>Up</kbd> <kbd>Down</kbd> choose</span><span><kbd>Enter</kbd> go</span><span><kbd>Esc</kbd> close</span></p>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/assets/chart-theme.js"></script>
+<script src="/assets/motion.js"></script>
 <script src="/assets/combobox.js"></script>
+<script src="/assets/field-check.js"></script>
+<script src="/assets/drill-drawer.js"></script>
+<script src="/assets/hold-confirm.js"></script>
+<script src="/assets/as-of.js"></script>
 <script src="/assets/budget.js"></script>
 <script src="/assets/budget-plan.js"></script>
 <script src="/assets/portfolio.js"></script>
@@ -771,6 +803,7 @@
 <script src="/assets/tax-year.js"></script>
 <script src="/assets/journal.js"></script>
 <script src="/assets/hub.js"></script>
+<script src="/assets/command-bar.js"></script>
 <script src="/assets/settings.js"></script>
 </body>
 </html>

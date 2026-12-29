@@ -8,10 +8,14 @@
 window.HubPortfolio = (() => {
   const CAD = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',maximumFractionDigits:0});
   const CAD2 = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',minimumFractionDigits:2,maximumFractionDigits:2});
+  // Figures show a true zero as a dash; prose and chart axes keep $0.
+  const isZero = v => !(Math.abs(Number(v)) >= 0.005);
+  const cad = v => isZero(v) ? '—' : CAD.format(v);
+  const cad2 = v => isZero(v) ? '—' : CAD2.format(v);
   const pct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
   const pctOrDash = v => Number.isFinite(v) ? pct(v) : '—';
   // Gains carry a '+' so the gain/loss colour is never the only signal.
-  const signedCad = v => (v > 0 ? '+' : '') + CAD.format(v);
+  const signedCad = v => isZero(v) ? '—' : (v > 0 ? '+' : '') + CAD.format(v);
   // Every chart colour comes from tokens.css through chart-theme.js (NFChart).
   const ALLOC_SLOTS = NFChart.slots;
   const $ = id => document.getElementById(id);
@@ -33,7 +37,7 @@ window.HubPortfolio = (() => {
   // ---- rendering (ported from the standalone portfolio_dashboard.html) ----
 
   function renderHeader() {
-    $('total-value').textContent = CAD.format(D.total_value_cad);
+    $('total-value').textContent = cad(D.total_value_cad);
     $('as-of').textContent = 'As of ' + D.as_of_date;
     const gainAmt = D.total_value_cad - D.total_cost_base;
     const gainPct = D.total_cost_base > 0 ? gainAmt / D.total_cost_base : 0;
@@ -60,7 +64,7 @@ window.HubPortfolio = (() => {
     const sh = D.risk && D.risk['Sharpe'] != null ? D.risk['Sharpe'] : null;
     // A ratio has no sign convention worth colouring; it stays ink.
     sharpeEl.textContent = sh != null ? sh.toFixed(2) : 'N/A';
-    $('card-cost-base').textContent = CAD.format(D.total_cost_base);
+    $('card-cost-base').textContent = cad(D.total_cost_base);
   }
 
   function renderBenchmarkMethod() {
@@ -107,7 +111,7 @@ window.HubPortfolio = (() => {
   function formatRisk(value, format) {
     if (!Number.isFinite(value)) return 'N/A';
     if (format === 'pct') return pct(value);
-    if (format === 'cad') return CAD.format(value);
+    if (format === 'cad') return cad(value);
     return value.toFixed(2);
   }
   function renderRiskGrid() {
@@ -189,7 +193,7 @@ window.HubPortfolio = (() => {
         responsive: true, maintainAspectRatio: false,
         interaction: { mode:'index', axis:'x', intersect:false },
         plugins: { legend: {display:false}, tooltip: { mode:'index', intersect:false, callbacks: {
-          label: ctx => ctx.dataset.label + ': ' + CAD2.format(ctx.parsed.y),
+          label: ctx => ctx.dataset.label + ': ' + cad2(ctx.parsed.y),
           // Fixed swatches: the contributions line's own colour is transparent until hover.
           labelColor: ctx => { const c = ctx.datasetIndex ? contribColor : valueColor; return { borderColor: c, backgroundColor: c }; },
         } } },
@@ -202,6 +206,7 @@ window.HubPortfolio = (() => {
   }
 
   function renderReturnWindow() {
+    updateAsOfFollow();
     const start = $('window-start').value, end = $('window-end').value;
     const error = $('pf-window-error');
     if (!start || !end || start > end) { error.textContent = 'Choose a valid start date on or before the end date.'; return; }
@@ -255,13 +260,42 @@ window.HubPortfolio = (() => {
     });
   }
 
+  // The last return date on or before the top bar's "as of" date (the first
+  // date when it is earlier than all of them). The window ends there.
+  function asOfEnd() {
+    if (!dailyReturnRows.length) return '';
+    const wanted = window.HubAsOf ? window.HubAsOf.get() : dailyReturnRows[dailyReturnRows.length - 1].date;
+    let end = dailyReturnRows[0].date;
+    for (const row of dailyReturnRows) { if (row.date <= wanted) end = row.date; else break; }
+    return end;
+  }
+
+  function rangeStart(range, end) {
+    const minDate = $('window-start').min;
+    let nextStart = minDate;
+    if (range === 'ytd') nextStart = end.slice(0, 4) + '-01-01';
+    if (range === '1y') nextStart = shiftYears(end, 1);
+    if (range === '3y') nextStart = shiftYears(end, 3);
+    if (range === '5y') nextStart = shiftYears(end, 5);
+    return nextStart < minDate ? minDate : nextStart;
+  }
+
+  // The window's own end date is an override until the top-bar date changes.
+  function updateAsOfFollow() {
+    $('pf-asof-follow').hidden = !dailyReturnRows.length || $('window-end').value === asOfEnd();
+    const end = $('window-end').value;
+    $('as-of').textContent = end && end < D.as_of_date
+      ? `Holdings and returns as of ${D.as_of_date} · Return window and value to ${end}`
+      : 'As of ' + D.as_of_date;
+  }
+
   function setupReturnWindow() {
     dailyReturnRows = (D.daily_returns || []).filter(r => r.date).sort((a,b) => a.date.localeCompare(b.date));
     if (!dailyReturnRows.length) return;
     const minDate = dailyReturnRows[0].date, maxDate = dailyReturnRows[dailyReturnRows.length - 1].date;
     const startInput = $('window-start'), endInput = $('window-end');
     startInput.min = minDate; startInput.max = maxDate; startInput.value = minDate;
-    endInput.min = minDate; endInput.max = maxDate; endInput.value = maxDate;
+    endInput.min = minDate; endInput.max = maxDate; endInput.value = asOfEnd();
     markRange('all');
     renderReturnWindow();
   }
@@ -327,7 +361,7 @@ window.HubPortfolio = (() => {
         data: { labels: D.account_breakdown.map(d => d.account_type), datasets: [{ data: D.account_breakdown.map(d => d.value_cad), backgroundColor: NFChart.categorical(0) }] },
         options: {
           responsive: true, maintainAspectRatio: false,
-          plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: ctx => CAD.format(ctx.parsed.y) } } },
+          plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: ctx => cad(ctx.parsed.y) } } },
           scales: {
             x: { grid:{display:false} },
             y: { ticks:{ callback: v => CAD.format(v) }, grid:{ color: NFChart.color('grid') } }
@@ -377,9 +411,9 @@ window.HubPortfolio = (() => {
           (overrides.some(o => o.ticker === p.ticker) ? '<span class="manual-tag nf-badge" title="Manual price from Manual prices">Manual</span>' : '') + '</th>' +
         '<td><span class="name-cell" title="' + esc(p.name) + '">' + esc(p.name) + '</span></td>' +
         '<td class="num">' + p.units.toFixed(4) + '</td>' +
-        '<td class="num">' + CAD2.format(p.price_cad) + '</td>' +
-        '<td class="num">' + CAD.format(p.value_cad) + '</td>' +
-        '<td class="num">' + CAD.format(p.total_acb) + '</td>' +
+        '<td class="num">' + cad2(p.price_cad) + '</td>' +
+        '<td class="num">' + cad(p.value_cad) + '</td>' +
+        '<td class="num">' + cad(p.total_acb) + '</td>' +
         '<td class="num ' + gc + '">' + signedCad(p.accrued_gain_cad) + '</td>' +
         '<td class="num ' + gc + '">' + pct(p.accrued_gain_pct) + '</td>' +
         '<td class="num">' + (weightBase ? p.value_cad / weightBase * 100 : 0).toFixed(1) + '%</td>';
@@ -417,23 +451,68 @@ window.HubPortfolio = (() => {
   }
 
   // ---- one-time event wiring ----
+  // Total value, cost base and accrued gain each open the holdings behind
+  // them in the drill-down drawer, sorted by that figure. The rows add up to
+  // the card; the total value card comes from the daily value series, so any
+  // gap to the holdings' sum is shown as its own row rather than hidden.
+  const DRILLS = {
+    value: {title: 'Total portfolio value', field: 'value_cad'},
+    cost: {title: 'Total cost base', field: 'total_acb'},
+    gain: {title: 'Accrued gain', field: 'accrued_gain_cad'},
+  };
+
+  function openHoldingsDrill(key) {
+    const drill = DRILLS[key];
+    if (!drill || !D || !window.HubDrill) return;
+    const rows = [...(D.positions || [])].sort((a, b) => (b[drill.field] || 0) - (a[drill.field] || 0));
+    const sum = field => rows.reduce((total, p) => total + (Number(p[field]) || 0), 0);
+    const value = sum('value_cad'), cost = sum('total_acb');
+    const gap = D.total_value_cad - value;
+    const gainCell = v => ({text: signedCad(v), tone: !Number.isFinite(v) || Math.abs(v) < 0.005 ? '' : v >= 0 ? 'gain' : 'loss'});
+    const body = rows.map(p => [p.ticker, cad(p.value_cad), cad(p.total_acb), gainCell(p.accrued_gain_cad)]);
+    if (Math.abs(gap) >= 0.5) body.push(['Not in a holding', signedCad(gap), '—', gainCell(gap)]);
+    const asOf = window.HubAsOf ? window.HubAsOf.get() : '';
+    const notes = [];
+    if (Math.abs(gap) >= 0.5) notes.push(`The holdings add up to ${CAD.format(value)}; the total comes from the daily value series, so the difference has its own row.`);
+    if (asOf && asOf < D.as_of_date) notes.push(`NOFACE keeps no past holdings, so these are as of the last refresh, not the top-bar date.`);
+    window.HubDrill.open({
+      title: drill.title,
+      summary: `Holdings as of ${D.as_of_date} · ${rows.length} holding${rows.length === 1 ? '' : 's'}`,
+      sections: [{
+        columns: [{label: 'Holding'}, {label: 'Value', num: true}, {label: 'Cost base', num: true}, {label: 'Accrued gain', num: true}],
+        rows: body,
+        totals: [['Total', cad(D.total_value_cad), cad(D.total_cost_base), gainCell(D.total_value_cad - D.total_cost_base)]],
+        empty: 'No holdings in the last refresh.',
+      }],
+      note: notes.join(' '),
+    });
+  }
+
   function wire() {
+    document.querySelector('#view-portfolio .pf-summary').addEventListener('click', event => {
+      const button = event.target.closest('[data-pf-drill]');
+      if (button) openHoldingsDrill(button.dataset.pfDrill);
+    });
     // A typed date no longer matches any quick range, so none stays pressed.
     $('window-start').addEventListener('change', () => { markRange(null); renderReturnWindow(); });
     $('window-end').addEventListener('change', () => { markRange(null); renderReturnWindow(); });
     document.querySelectorAll('#view-portfolio [data-range]').forEach(button => button.addEventListener('click', () => {
-      const range = button.dataset.range;
-      const minDate = $('window-start').min, maxDate = $('window-start').max;
-      let nextStart = minDate;
-      if (range === 'ytd') nextStart = maxDate.slice(0, 4) + '-01-01';
-      if (range === '1y') nextStart = shiftYears(maxDate, 1);
-      if (range === '3y') nextStart = shiftYears(maxDate, 3);
-      if (range === '5y') nextStart = shiftYears(maxDate, 5);
-      $('window-start').value = nextStart < minDate ? minDate : nextStart;
-      $('window-end').value = maxDate;
+      // Quick ranges end on the top-bar date, not the newest price.
+      const range = button.dataset.range, end = asOfEnd();
+      $('window-start').value = rangeStart(range, end);
+      $('window-end').value = end;
       markRange(range);
       renderReturnWindow();
     }));
+    $('pf-asof-follow').addEventListener('click', () => {
+      const pressed = document.querySelector('#view-portfolio [data-range][aria-pressed="true"]');
+      const end = asOfEnd();
+      $('window-end').value = end;
+      if (pressed) $('window-start').value = rangeStart(pressed.dataset.range, end);
+      else if ($('window-start').value > end) $('window-start').value = $('window-start').min;
+      renderReturnWindow();
+      $('window-end').focus();
+    });
     $('exp-tabs').addEventListener('click', e => {
       const tab = e.target.closest('[data-key]');
       if (!tab) return;

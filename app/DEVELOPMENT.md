@@ -303,8 +303,10 @@ The default run uses cached market data where valid. Pass `--refresh-lseg`
 only when you want to force fresh Lipper allocation snapshots. A RIC that LSEG
 can't serve (e.g. an unmapped US stock) is remembered in `cache.sqlite` for 7
 days and goes straight to Yahoo; adding an `InstrumentMap` row with a new RIC
-retries LSEG immediately. LSEG prices and metadata are requested in batches of
-50 RICs. A price's currency always comes from the provider that supplied the
+retries LSEG immediately. LSEG prices, metadata and Lipper allocations are
+requested in batches of 50 RICs. Lipper allocation snapshots are reused for
+`cache_ttl_classifications_days` (Config sheet, 7 by default), since funds report
+them monthly at most. A price's currency always comes from the provider that supplied the
 price, and a holding whose currency has no FX rate is reported as unpriceable
 instead of failing the run. The run log prints how long each stage took.
 
@@ -348,6 +350,19 @@ uv run --frozen pytest
 ```
 
 Tests use a `FakeDataSource` fixture — no network access required.
+
+## Benchmark
+
+`scripts/bench.py` times the hub's slow paths on a synthetic copy of the example
+budget workbook (never your real data) and a stand-in price provider (no network):
+
+```powershell
+uv run python scripts/bench.py                 # 5,000 Journal rows, median of 3 runs
+uv run python scripts/bench.py --rows 20000 --json
+```
+
+It reports seconds and full workbook parses per step, and how many days of price
+history a refresh asks the provider for when the cache is a few days old.
 
 ## Return methodology
 
@@ -427,6 +442,14 @@ Excel; close it there first if it's open.
   matching a learned rule arrive pre-filled with a suggested category, marked
   "Suggested" until you confirm or edit them. Confirming a category reinforces
   or creates a rule, so later imports need less manual work over time.
+  Review also works from the keyboard: J and K move through the rows, Enter
+  confirms the active row's guess, and 1 to 9 pick from its ranked categories
+  (`POST /api/transactions/candidates`: the guess first, then the merchant's
+  other past categories, a matching rule, the word model's next best and the
+  categories used most). Esc stops. None of these keys fire while you type in
+  a field. A legend under the review queue lists them.
+- **Ctrl+K** (any tab) opens a command bar: type to jump to a tab or a Journal
+  step, open one account's transactions, or search transactions by text.
 - **Transfers** — matching amounts with opposite signs across two of your own
   accounts (e.g. a credit-card payment) are suggested as a single transfer;
   confirming posts one line instead of two, avoiding double-counting.

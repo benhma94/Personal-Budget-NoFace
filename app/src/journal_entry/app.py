@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 import uuid
 from dataclasses import asdict
@@ -276,6 +277,23 @@ class JournalApp:
         self.store.set_suggestions(updates)
         return {"queued": len(updates), "guessed": guessed, "trained_on": model.size}
 
+    def candidates(self, fingerprint: str, limit: int = 9) -> dict[str, Any]:
+        """Categories to pick from for one row in keyboard review, best first
+        (see `Categorizer.ranked`). The first is the row's current guess when
+        it has one. Training reads only this machine's SQLite."""
+        if not 1 <= int(limit) <= 9:
+            raise ValueError("limit must be between 1 and 9")
+        tx = self.store.get_transaction(fingerprint)
+        if tx is None:
+            raise ValueError("That transaction is no longer in the journal; reload the Review tab")
+        rows = self.store.list_transactions()
+        model = categorizer.Categorizer.train(categorizer.training_rows(rows))
+        ranked = model.ranked(
+            tx["description"], tx["amount"], tx["account"], tx["txn_date"],
+            self.store.list_rules(), limit=int(limit),
+        )
+        return {"fingerprint": fingerprint, "candidates": ranked}
+
     def accept_suggestions(
         self, min_confidence: float, fingerprints: list[str] | None = None
     ) -> dict[str, Any]:
@@ -358,6 +376,12 @@ class JournalApp:
         return self.store.list_rules()
 
     def add_rule(self, pattern: str, category: str, note: str, match_type: str = "contains") -> None:
+        # A rule that can't compile would only fail later, on every match.
+        if match_type == "regex":
+            try:
+                re.compile(pattern.strip())
+            except re.error as exc:
+                raise ValueError(f"That pattern isn't a valid regex: {exc}") from None
         rules_mod.learn(self.store, pattern, category, note, match_type=match_type)
         self.refresh_suggestions()
 

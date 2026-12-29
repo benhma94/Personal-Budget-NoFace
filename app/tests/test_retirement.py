@@ -597,3 +597,89 @@ def test_monte_carlo_median_compounds_at_the_entered_return():
     base = next(row for row in result["scenarios"] if row["key"] == "base")
     median = result["probabilistic"]["ending_balance_percentiles"]["p50"]
     assert median == pytest.approx(base["ending_balance"], rel=0.05)
+
+
+def _as_of_budget() -> dict:
+    periods = ["2026-01", "2026-02", "2026-03"]
+    return {
+        "latest_period": "2026-03",
+        "latest_transaction_date": "2026-03-20",
+        "ytd": {
+            "2026-01": {"spending": 310, "income": 0},
+            "2026-02": {"spending": 590, "income": 0},
+            "2026-03": {"spending": 900, "income": 0},
+        },
+        "monthly": {period: {"income": 0, "savings_rate": None} for period in periods},
+        "periods": periods,
+    }
+
+
+def _as_of_portfolio() -> dict:
+    return {
+        "generated_at": "2026-03-20T12:00:00-04:00",
+        "payload": {
+            "as_of_date": "2026-03-20",
+            "total_value_cad": 520_000,
+            "account_breakdown": [{"account_type": "TFSA", "value_cad": 260_000}],
+            "daily_values": [
+                {"date": "2026-02-26", "value_cad": 499_000},
+                {"date": "2026-02-27", "value_cad": 500_000},
+                {"date": "2026-03-02", "value_cad": 505_000},
+                {"date": "2026-03-20", "value_cad": 520_000},
+            ],
+        },
+    }
+
+
+def test_as_of_date_moves_budget_and_portfolio_sources_back():
+    result = build_retirement_defaults(
+        _as_of_budget(), _as_of_portfolio(), as_of=date(2026, 2, 28)
+    )
+
+    # February is the last budget month on or before Feb 28, counted in full.
+    assert result["sources"]["latest_period"] == "2026-02"
+    assert result["sources"]["ytd_spending"] == 590
+    assert result["sources"]["budget_as_of"] == "2026-02-28"
+    assert result["defaults"]["annual_spending"] == pytest.approx(3650)
+    # The portfolio value is the last daily value on or before that date.
+    assert result["defaults"]["starting_portfolio"] == 500_000
+    assert result["sources"]["portfolio_as_of"] == "2026-02-27"
+    assert result["sources"]["as_of"] == "2026-02-28"
+    # The plan still starts on the newest portfolio date, and the account
+    # mix stays the newest one.
+    assert result["defaults"]["retirement_start_date"] == "2026-03-20"
+    assert result["tax_exempt_portfolio"]["tfsa_share_of_portfolio"] == pytest.approx(0.5)
+
+
+def test_as_of_date_on_or_after_the_newest_data_changes_nothing():
+    newest = build_retirement_defaults(_as_of_budget(), _as_of_portfolio())
+    later = build_retirement_defaults(
+        _as_of_budget(), _as_of_portfolio(), as_of=date(2026, 12, 31)
+    )
+
+    assert later == newest
+    assert later["sources"]["as_of"] is None
+    assert later["defaults"]["starting_portfolio"] == 520_000
+
+
+def test_as_of_date_mid_month_counts_that_whole_month():
+    result = build_retirement_defaults(_as_of_budget(), None, as_of=date(2026, 3, 5))
+
+    # March is the latest month, so the budget runs to the newest transaction.
+    assert result["sources"]["latest_period"] == "2026-03"
+    assert result["sources"]["budget_as_of"] == "2026-03-20"
+
+
+def test_as_of_date_before_any_budget_month_is_rejected():
+    with pytest.raises(ValueError, match="No budget data on or before 2025-12-31"):
+        build_retirement_defaults(_as_of_budget(), None, as_of=date(2025, 12, 31))
+
+
+def test_as_of_date_before_any_portfolio_value_leaves_no_starting_portfolio():
+    result = build_retirement_defaults(
+        _as_of_budget(), _as_of_portfolio(), as_of=date(2026, 1, 31)
+    )
+
+    assert result["defaults"]["starting_portfolio"] is None
+    assert result["sources"]["portfolio_as_of"] is None
+    assert result["sources"]["ytd_spending"] == 310

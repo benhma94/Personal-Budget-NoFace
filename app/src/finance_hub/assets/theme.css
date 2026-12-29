@@ -56,6 +56,12 @@
 /* Settings: the icon button at the end of the top bar opens a narrow drawer
    with the data folder and the app version. */
 .hub-top-inner .hub-nav { margin-right: auto; }
+/* As of: one date in the top bar that Report, Portfolio, Retirement and
+   Taxes follow. "Today" shows only while a past date is set. */
+.hub-asof { display: flex; flex: none; align-items: center; gap: var(--space-xs); }
+.hub-asof > label { font-size: var(--text-sm); font-weight: 500; color: var(--color-muted); }
+.hub-asof .nf-input { width: 9.5em; font-variant-numeric: tabular-nums; }
+.asof-follow { align-self: flex-end; flex: none; }
 .hub-top .hub-settings-open { flex: none; border-color: transparent; color: var(--color-muted); }
 .hub-top .hub-settings-open:hover, .hub-top .hub-settings-open[aria-expanded="true"] { border-color: transparent; color: var(--color-ink); }
 .nf-drawer.hub-settings { width: min(520px, 100%); }
@@ -95,6 +101,24 @@
 .hub-view { display: none; }
 .hub-view.active { display: block; }
 
+/* Drill-down (drill-drawer.js): a figure on Taxes, Retirement or Portfolio
+   opens the rows behind it in the same side sheet Report uses. The figure
+   itself is a button with a dotted underline, like Report's drill links. */
+.nf-drill { padding: 0; border: 0; border-bottom: var(--rule-hair) dotted currentColor; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; transition: color var(--dur-micro) var(--ease-out); }
+.nf-drill:hover { color: var(--color-ink); }
+.nf-drill:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+.nf-drawer.hub-drill { width: min(720px, calc(100% - 32px)); }
+.hub-drill-head { display: flex; justify-content: space-between; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.hub-drill-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: 600; }
+.hub-drill-summary { color: var(--color-muted); font-size: var(--text-sm); }
+.hub-drill-body { flex: 1; overflow-y: auto; padding: 0 var(--space-lg) var(--space-lg); }
+.hub-drill-section { padding-top: var(--space-md); }
+.hub-drill-heading { margin: 0 0 var(--space-xs); font-size: var(--text-lg); font-weight: 600; }
+.hub-drill-table td, .hub-drill-table tbody th { white-space: nowrap; }
+.hub-drill-table tfoot th, .hub-drill-table tfoot td { font-weight: 600; border-bottom: 0; }
+.hub-drill-table .empty { color: var(--color-muted); padding: var(--space-lg); text-align: center; }
+.hub-drill-note { margin: 0; padding: var(--space-sm) var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
+
 /* Toast: scripts set className to "toast ok|error" and toggle `hidden`, so this
    rule carries the nf-toast look itself. Colour tints the border only; the
    message text stays ink so meaning never rests on colour alone. */
@@ -115,6 +139,22 @@
 .combo-item { padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); color: var(--color-ink); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .combo-item.active { background: var(--color-rule); }
 .combo-empty { padding: var(--space-xs) var(--space-sm); color: var(--color-muted); }
+
+/* Ctrl+K command bar (command-bar.js): a modal list near the top of the page */
+.hub-cmd { width: min(560px, calc(100vw - 32px)); max-height: min(480px, calc(100vh - 96px)); margin: 12vh auto auto; padding: 0; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-panel); background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--shadow-pop); overflow: hidden; }
+.hub-cmd[open] { display: flex; flex-direction: column; }
+.hub-cmd::backdrop { background: var(--color-overlay); }
+.hub-cmd-field { padding: var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.hub-cmd-input { width: 100%; }
+.hub-cmd-list { flex: 1; min-height: 0; margin: 0; padding: var(--space-2xs); list-style: none; overflow-y: auto; }
+.hub-cmd-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: var(--control-h); padding: 0 var(--space-sm); border-radius: var(--radius-control); cursor: pointer; }
+.hub-cmd-item.active { background: var(--color-paper-3); box-shadow: inset 3px 0 0 var(--color-accent); }
+.hub-cmd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-cmd-kind { flex: none; font-size: var(--text-sm); color: var(--color-muted); }
+.hub-cmd-empty { padding: var(--space-sm); color: var(--color-muted); }
+.hub-cmd-foot { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-md); margin: 0; padding: var(--space-xs) var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); color: var(--color-muted); }
+.hub-cmd-foot span { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.hub-cmd kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 var(--space-2xs); border: var(--rule-hair) solid var(--color-rule-2); border-bottom-width: 2px; border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-ink); font: 500 var(--text-xs)/1 var(--font-body); }
 
 /* ------------------------------------------------------------------------
    Shared components (design.md § Layout, § Controls, § States).
@@ -192,6 +232,19 @@ button.nf-stat:focus-visible { outline: 2px solid var(--color-focus); outline-of
 .nf-btn--sm { height: 28px; padding: 0 var(--space-sm); font-size: var(--text-sm); }
 .nf-btn svg { width: 16px; height: 16px; flex: none; }
 
+/* Hold to confirm (hold-confirm.js): the button fills while held; a single
+   press arms it ("Press again to ..."). The fill is the text colour, so it
+   reads on secondary, danger and primary buttons alike. */
+.nf-hold { position: relative; overflow: hidden; isolation: isolate; }
+.nf-hold::after { content: ""; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: .22; transform: scaleX(0); transform-origin: left center; pointer-events: none; }
+.nf-hold[data-holding]::after { transform: scaleX(1); transition: transform var(--dur-hold) linear; }
+.nf-hold[data-armed] { border-color: currentColor; }
+.nf-hold[data-armed]::after { transform: scaleX(1); opacity: .14; }
+@media (prefers-reduced-motion: reduce) {
+  /* No sweep: a still tint shows the hold is counting. */
+  .nf-hold[data-holding]::after { transition: none; opacity: .14; }
+}
+
 /* Fields */
 .nf-field { display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; }
 .nf-field > label, .nf-field > .nf-field-label { font-size: var(--text-sm); font-weight: 500; color: var(--color-muted); }
@@ -200,6 +253,11 @@ button.nf-stat:focus-visible { outline: 2px solid var(--color-focus); outline-of
 .nf-input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 0; }
 .nf-input:disabled { opacity: .55; cursor: not-allowed; }
 .nf-input[aria-invalid="true"] { border-color: var(--color-loss); }
+/* Live field checks (field-check.js): the message under a field that needs fixing */
+.nf-check { display: inline-flex; flex-direction: column; gap: var(--space-2xs); max-width: 100%; min-width: 0; vertical-align: top; }
+.nf-field-error { max-width: 26ch; font-size: var(--text-sm); font-weight: 500; line-height: 1.35; color: var(--color-loss); white-space: normal; text-align: left; animation: nf-field-error-in var(--dur-micro) var(--ease-out); }
+@keyframes nf-field-error-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .nf-field-error { animation: none; } }
 .nf-input::placeholder { color: var(--color-muted); }
 textarea.nf-input { height: auto; padding: var(--space-xs) var(--space-sm); line-height: 1.45; }
 .nf-input.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -253,3 +311,14 @@ textarea.nf-input { height: auto; padding: var(--space-xs) var(--space-sm); line
 .nf-skel { display: block; height: 12px; border-radius: 3px; background: var(--color-paper-3); animation: nf-pulse 1.4s var(--ease-in-out) infinite alternate; }
 .nf-skel + .nf-skel { margin-top: var(--space-xs); }
 @keyframes nf-pulse { from { opacity: .55; } to { opacity: 1; } }
+/* A floating bar rising into place, and a card dropping onto a stack (Journal selection toolbar) */
+@keyframes nf-rise-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes nf-drop-in { from { opacity: 0; transform: translateY(-10px); } }
+
+/* Motion polish (motion.js): the success burst and elastic list ends */
+.nf-burst { position: fixed; z-index: var(--z-tooltip); width: 0; height: 0; pointer-events: none; }
+.nf-burst-dot { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; opacity: 0; }
+.nf-stretching > * { transform: translateY(var(--nf-stretch, 0px)); }
+.nf-stretch-release > * { transition: transform var(--dur-long) var(--ease-out); }
+/* Floating lists keep the wheel to themselves instead of scrolling the page behind. */
+.hub-drill-body, .hub-settings-body, .hub-cmd-list, .combo-menu { overscroll-behavior: contain; }

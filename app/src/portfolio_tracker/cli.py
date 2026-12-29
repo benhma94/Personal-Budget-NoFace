@@ -233,7 +233,7 @@ def _parse_args(argv):
     parser.add_argument("--no-cache", action="store_true", help="Bypass and overwrite the cache")
     parser.add_argument("--as-of", help="ISO date to use as the end-of-period (default: today)")
     parser.add_argument("--refresh-lseg", action="store_true",
-                        help="Bypass today's cached Lipper allocation snapshots")
+                        help="Bypass cached Lipper allocation snapshots (kept for the classification TTL)")
     parser.add_argument("--payload-out", default="data/portfolio_payload.json",
                         help="Where to write the cached dashboard payload JSON (read by finance-hub)")
     return parser.parse_args(argv)
@@ -329,6 +329,9 @@ def _classify_tickers(tickers, source, price_overrides, start, end, probe_days=1
     prefetch = getattr(source, "prefetch_classifications", None)
     if prefetch:
         prefetch(has_recent)
+    prefetch_funds = getattr(source, "prefetch_fund_snapshots", None)
+    if prefetch_funds:
+        prefetch_funds(has_recent)
     # The currency must come from whichever provider supplied the price.
     price_currency = getattr(source, "price_currency", None) or (
         lambda t: source.get_classification(t).get("currency") or "USD"
