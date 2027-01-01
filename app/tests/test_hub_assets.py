@@ -281,6 +281,14 @@ def test_every_view_shows_a_true_zero_figure_as_a_dash():
             assert needle in js, (name, needle)
 
 
+def test_portfolio_units_use_thousands_separators():
+    """Holdings units read 12,345.68, not 12345.6789."""
+    js = _read("portfolio.js")
+    assert "const UNITS = new Intl.NumberFormat('en-CA', {minimumFractionDigits:2,maximumFractionDigits:2});" in js
+    assert "UNITS.format(p.units)" in js
+    assert "p.units.toFixed(" not in js
+
+
 def test_budget_js_calls_the_payload_api_not_a_global():
     js = _read("budget.js")
     assert "/api/budget/payload" in js

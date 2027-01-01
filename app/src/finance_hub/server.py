@@ -634,6 +634,10 @@ def make_handler(
                 self._handle(lambda: self._month_close_preview(body))
             elif path == "/api/month-close/stage":
                 self._handle(lambda: self._month_close_stage(body))
+            elif path == "/api/month-close/remove":
+                self._handle(lambda: journal_app.remove_month_close(
+                    body["month"], self._month_close_portfolio(), body["kind"]
+                ))
             elif path == "/api/post":
                 self._handle(lambda: self._post(body))
             elif path == "/api/journal/row":

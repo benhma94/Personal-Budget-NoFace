@@ -164,7 +164,10 @@ window.HubBudgetPlan = (() => {
     if (!staged[category]) staged[category] = {};
     if (!invalid[category]) invalid[category] = {};
     if (trimmed === '') {
-      delete staged[category][month];
+      // Clearing a saved value stages null (blank the cell on save); clearing
+      // an unsaved cell just drops the edit.
+      if (plan.cells[category][month].saved != null) staged[category][month] = null;
+      else delete staged[category][month];
       delete invalid[category][month];
     } else {
       const parsed = Number(trimmed.replace(/,/g, ''));
@@ -262,7 +265,7 @@ window.HubBudgetPlan = (() => {
       for (const month of Object.keys(staged[category])) {
         const cell = plan.cells[category][month];
         const before = cell.saved != null ? cell.saved : (cell.suggested != null ? cell.suggested : 0);
-        delta += staged[category][month] - before;
+        delta += (staged[category][month] ?? 0) - before;
       }
       if (Math.abs(delta) >= 0.005) changes[category] = Math.round(delta * 100) / 100;
     }

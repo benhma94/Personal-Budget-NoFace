@@ -265,3 +265,32 @@ def test_invalid_ending_balances_are_rejected(app, value):
 def test_invalid_months_are_rejected(app, month):
     with pytest.raises(ValueError, match="YYYY-MM"):
         app.month_close_preview(month, _portfolio())
+
+
+def test_remove_drops_only_the_staged_row_even_while_blocked(app):
+    app.stage_month_close(
+        "2026-08", _portfolio(), _selection(investment=1200, transit=30)
+    )
+    app.post(date(2026, 8, 31))
+    app.stage_month_close(
+        "2026-08", _portfolio(1260), _selection(investment=1260, transit=20)
+    )
+    # A new Review row blocks staging, but must not block removing.
+    _queue(
+        app, "unreviewed", account="Cash", txn_date="2026-08-20",
+        amount=-10, category=None, status="new",
+    )
+
+    result = app.remove_month_close("2026-08", _portfolio(1260), "investment")
+
+    active = app.store.list_month_close_transactions(statuses=["categorized"])
+    assert [row["close_kind"] for row in active] == ["transit"]
+    assert len(app.store.list_month_close_transactions(statuses=["posted"])) == 2
+    assert app.store.get_transaction("unreviewed")["status"] == "new"
+    assert result["reconciliations"]["investment"]["staged"] is False
+    assert result["reconciliations"]["transit"]["staged"] is True
+
+    with pytest.raises(ValueError, match="No staged"):
+        app.remove_month_close("2026-08", _portfolio(1260), "investment")
+    with pytest.raises(ValueError, match="unknown"):
+        app.remove_month_close("2026-08", _portfolio(1260), "cash")
