@@ -8,6 +8,7 @@
 window.HubPortfolio = (() => {
   const CAD = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',maximumFractionDigits:0});
   const CAD2 = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',minimumFractionDigits:2,maximumFractionDigits:2});
+  const UNITS = new Intl.NumberFormat('en-CA', {minimumFractionDigits:2,maximumFractionDigits:2});
   // Figures show a true zero as a dash; prose and chart axes keep $0.
   const isZero = v => !(Math.abs(Number(v)) >= 0.005);
   const cad = v => isZero(v) ? '—' : CAD.format(v);
@@ -364,7 +365,8 @@ window.HubPortfolio = (() => {
           plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: ctx => cad(ctx.parsed.y) } } },
           scales: {
             x: { grid:{display:false} },
-            y: { ticks:{ callback: v => CAD.format(v) }, grid:{ color: NFChart.color('grid') } }
+            // Pinned at $0: one account below $0 would otherwise drop the axis a whole tick (e.g. -$20k).
+            y: { min: 0, ticks:{ callback: v => CAD.format(v) }, grid:{ color: NFChart.color('grid') } }
           }
         }
       });
@@ -410,7 +412,7 @@ window.HubPortfolio = (() => {
         '<th scope="row"><span class="ticker-badge">' + esc(p.ticker) + '</span>' +
           (overrides.some(o => o.ticker === p.ticker) ? '<span class="manual-tag nf-badge" title="Manual price from Manual prices">Manual</span>' : '') + '</th>' +
         '<td><span class="name-cell" title="' + esc(p.name) + '">' + esc(p.name) + '</span></td>' +
-        '<td class="num">' + p.units.toFixed(4) + '</td>' +
+        '<td class="num">' + UNITS.format(p.units) + '</td>' +
         '<td class="num">' + cad2(p.price_cad) + '</td>' +
         '<td class="num">' + cad(p.value_cad) + '</td>' +
         '<td class="num">' + cad(p.total_acb) + '</td>' +

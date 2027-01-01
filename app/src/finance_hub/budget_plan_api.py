@@ -426,7 +426,8 @@ def _cell_attrs_without_type(cell_xml: str) -> str:
     return re.sub(r'\s+t="[^"]*"', "", attrs)
 
 
-def _patch_cell(sheet_xml: str, row_number: int, col_letter: str, value: float) -> str:
+def _patch_cell(sheet_xml: str, row_number: int, col_letter: str, value: float | None) -> str:
+    """Write ``value`` to a cell; ``None`` blanks it but keeps its formatting."""
     ref = f"{col_letter}{row_number}"
     pattern = re.compile(
         rf'<c\b(?=[^>]*\br="{re.escape(ref)}"(?:\s|/?>))\s*(?:[^>]*?/>|[^>]*?>.*?</c>)',
@@ -435,8 +436,13 @@ def _patch_cell(sheet_xml: str, row_number: int, col_letter: str, value: float) 
     match = pattern.search(sheet_xml)
     if match:
         attrs = _cell_attrs_without_type(match.group(0))
-        new_cell = f'<c{attrs}><v>{_format_number(value)}</v></c>'
+        if value is None:
+            new_cell = f'<c{attrs}/>'
+        else:
+            new_cell = f'<c{attrs}><v>{_format_number(value)}</v></c>'
         return sheet_xml[: match.start()] + new_cell + sheet_xml[match.end() :]
+    if value is None:
+        return sheet_xml  # an omitted cell is already blank
 
     # Excel commonly stores formatted blank cells explicitly, but sparse
     # worksheets can omit them. Insert an omitted target in column order.
@@ -481,7 +487,7 @@ def _update_dimension(sheet_xml: str, new_last_col_letter: str) -> str:
     return sheet_xml[: match.start(2)] + new_ref + sheet_xml[match.end(2) :]
 
 
-def _write_budget_updates(workbook_path: Path, updates: Sequence[tuple[str, str, float]]) -> None:
+def _write_budget_updates(workbook_path: Path, updates: Sequence[tuple[str, str, float | None]]) -> None:
     month_columns, category_rows = _read_grid_layout(workbook_path)
     unknown_categories = sorted({c for c, _m, _v in updates if c not in category_rows})
     if unknown_categories:
@@ -598,7 +604,7 @@ def _write_budget_updates(workbook_path: Path, updates: Sequence[tuple[str, str,
         tmp_path.unlink(missing_ok=True)
 
 
-def _verify_budget_updates(workbook_path: Path, updates: Sequence[tuple[str, str, float]]) -> None:
+def _verify_budget_updates(workbook_path: Path, updates: Sequence[tuple[str, str, float | None]]) -> None:
     wb = load_workbook(workbook_path, read_only=True, data_only=True)
     try:
         raw_budget_by_month = _read_budget_grid(wb)
@@ -606,22 +612,26 @@ def _verify_budget_updates(workbook_path: Path, updates: Sequence[tuple[str, str
         wb.close()
     for category, month, value in updates:
         actual = raw_budget_by_month.get(month, {}).get(category)
-        if actual is None or round(float(actual), 2) != round(float(value), 2):
+        if value is None:
+            matches = actual is None
+        else:
+            matches = actual is not None and round(float(actual), 2) == round(float(value), 2)
+        if not matches:
             raise ValueError(
                 f"budget cell mismatch for {category} {month}: expected {value}, got {actual}"
             )
 
 
 def _validate_updates(
-    updates: Sequence[tuple[str, str, float]],
-) -> list[tuple[str, str, float]]:
+    updates: Sequence[tuple[str, str, float | None]],
+) -> list[tuple[str, str, float | None]]:
     try:
         entries = list(updates)
     except TypeError as exc:
         raise ValueError("updates must be an iterable of (category, month, value) triples") from exc
     if not entries:
         raise ValueError("no updates to write")
-    normalized: list[tuple[str, str, float]] = []
+    normalized: list[tuple[str, str, float | None]] = []
     seen: set[tuple[str, str]] = set()
     for index, entry in enumerate(entries):
         if isinstance(entry, (str, bytes)) or not isinstance(entry, Sequence) or len(entry) != 3:
@@ -634,11 +644,12 @@ def _validate_updates(
             raise ValueError(f"update {index} has an invalid month; expected YYYY-MM")
         if not 1900 <= int(month[:4]) <= 9999:
             raise ValueError(f"update {index} has an invalid month year; expected 1900-9999")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"update {index} has a non-numeric value")
-        value = float(value)
-        if not math.isfinite(value):
-            raise ValueError(f"update {index} has a non-finite value")
+        if value is not None:  # None clears the cell
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"update {index} has a non-numeric value")
+            value = float(value)
+            if not math.isfinite(value):
+                raise ValueError(f"update {index} has a non-finite value")
         key = (category, month)
         if key in seen:
             raise ValueError(f"duplicate update for {category} {month}")
@@ -664,7 +675,7 @@ def _restore_from_backup(workbook_path: Path, backup_path: Path) -> None:
 
 def write_budget_plan(
     workbook_path: str | Path,
-    updates: Sequence[tuple[str, str, float]],
+    updates: Sequence[tuple[str, str, float | None]],
 ) -> Path:
     """Write budget values by raw-XML patching, with backup and rollback.
 

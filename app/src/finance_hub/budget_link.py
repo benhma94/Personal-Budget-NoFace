@@ -353,14 +353,14 @@ def _clean_name(raw: Any) -> str:
     return name
 
 
-def _clean_cells(raw: Any) -> dict[str, dict[str, float]]:
+def _clean_cells(raw: Any) -> dict[str, dict[str, float | None]]:
     """Staged grid edits ({category: {YYYY-MM: value}}) so a scenario can be
     loaded back into the Budget grid."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
         raise ValueError("cells must be an object")
-    result: dict[str, dict[str, float]] = {}
+    result: dict[str, dict[str, float | None]] = {}
     for category, months in raw.items():
         if category not in _KNOWN_CATEGORIES or not isinstance(months, dict):
             raise ValueError(f"cells[{category}] is not a known category of month values")
@@ -368,6 +368,9 @@ def _clean_cells(raw: Any) -> dict[str, dict[str, float]]:
         for month, value in months.items():
             if not (isinstance(month, str) and len(month) == 7 and month[4] == "-"):
                 raise ValueError(f"cells[{category}] has an invalid month: {month}")
+            if value is None:  # a cleared cell
+                row[month] = None
+                continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"cells[{category}][{month}] must be a finite number")
             row[month] = float(value)

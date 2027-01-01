@@ -646,11 +646,17 @@ def test_month_close_get_preview_stage_and_post_date_guard(running_close_server)
     assert status == 400
     assert "2026-08-31" in error["error"]
 
+    status, removed = _request(
+        base_url, "POST", "/api/month-close/remove", {"month": "2026-08", "kind": "transit"}
+    )
+    assert status == 200
+    assert removed["reconciliations"]["transit"]["staged"] is False
+
     status, posted = _request(
         base_url, "POST", "/api/post", {"posting_date": "2026-08-31"}
     )
     assert status == 200
-    assert posted["line_count"] == 2
+    assert posted["line_count"] == 1
 
 
 def test_undo_import_via_http(running_server):

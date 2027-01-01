@@ -28,6 +28,7 @@ from . import xlsx_read
 from .accounts import account_kind, read_ledger_accounts
 from .aggregate import build_posting_lines
 from .month_close import build_preview as build_month_close_preview
+from .month_close import remove_adjustment as remove_month_close_adjustment
 from .month_close import stage_adjustments
 from .store import Store
 from .xlsx_append import JournalLine, append_journal_rows, append_ledger_account
@@ -468,6 +469,18 @@ class JournalApp:
             month,
             portfolio_snapshot,
             selection,
+        )
+
+    def remove_month_close(
+        self, month: str, portfolio_snapshot: dict[str, Any] | None, kind: str
+    ) -> dict[str, Any]:
+        return remove_month_close_adjustment(
+            self.workbook_path,
+            self.store,
+            self._confirmed_transfers(),
+            month,
+            portfolio_snapshot,
+            kind,
         )
 
     # ------------------------------------------------------------------
