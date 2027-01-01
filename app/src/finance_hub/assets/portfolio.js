@@ -364,7 +364,8 @@ window.HubPortfolio = (() => {
           plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: ctx => cad(ctx.parsed.y) } } },
           scales: {
             x: { grid:{display:false} },
-            y: { ticks:{ callback: v => CAD.format(v) }, grid:{ color: NFChart.color('grid') } }
+            // Pinned at $0: one account below $0 would otherwise drop the axis a whole tick (e.g. -$20k).
+            y: { min: 0, ticks:{ callback: v => CAD.format(v) }, grid:{ color: NFChart.color('grid') } }
           }
         }
       });

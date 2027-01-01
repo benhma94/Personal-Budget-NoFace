@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.25 — 2027-01-01
+
+Version 0.1.24 → 0.1.25.
+
+- Journal: a staged month-close adjustment can be removed with the Remove button beside "Staged" on Month close, even while other warnings block staging; posted entries are never touched
+- Portfolio: the account breakdown chart's axis starts at $0
+- Budget plan: clearing a saved cell leaves it blank in the workbook instead of putting back the old value
+
 ## 0.1.24 — 2026-12-29
 
 Version 0.1.23 → 0.1.24.

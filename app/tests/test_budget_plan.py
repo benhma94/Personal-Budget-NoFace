@@ -406,6 +406,20 @@ def test_locked_workbook_refused_without_touching_workbook(tmp_path):
     assert path.read_bytes() == before
 
 
+def test_none_clears_a_saved_cell_and_keeps_its_style(tmp_path):
+    path = tmp_path / "Personal Budget.xlsx"
+    _write_fixture(path)
+
+    # Food 2026-02 has no cell value: clearing it is a no-op, not an error.
+    write_budget_plan(path, [("Utilities", "2026-01", None), ("Food", "2026-02", None)])
+
+    with zipfile.ZipFile(path) as zf:
+        sheets = [zf.read(n).decode() for n in zf.namelist() if n.startswith("xl/worksheets/")]
+    sheet = next(s for s in sheets if 'r="B27"' in s)
+    assert re.search(r'<c r="B27" s="\d+"/>', sheet)
+    assert read_budget_plan(path, 2026)["cells"]["Utilities"]["2026-01"]["saved"] is None
+
+
 def test_invalid_updates_rejected_without_touching_workbook(tmp_path):
     path = tmp_path / "Personal Budget.xlsx"
     _write_fixture(path)

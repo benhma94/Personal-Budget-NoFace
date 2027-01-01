@@ -359,3 +359,32 @@ def stage_adjustments(
         1 for row in result["reconciliations"].values() if row["staged"]
     )
     return result
+
+
+def remove_adjustment(
+    workbook_path: str | Path,
+    store: Store,
+    confirmed_transfers: list[dict[str, Any]],
+    month: str,
+    portfolio_snapshot: dict[str, Any] | None,
+    kind: str,
+) -> dict[str, Any]:
+    """Drop one staged (not yet posted) close adjustment.
+
+    Blockers are not checked: they guard staging new entries, and a staged
+    entry made by mistake must always be removable. Posted rows stay.
+    """
+    closing_date(month)
+    if kind not in _CLOSE_TYPES:
+        raise ValueError(f"unknown month-close adjustment: {kind}")
+    active = store.list_month_close_transactions(
+        close_month=month, statuses=_ACTIVE_STATUSES
+    )
+    if not any(row["close_kind"] == kind for row in active):
+        raise ValueError(
+            f"No staged {_CLOSE_TYPES[kind]['label']} adjustment for {month} to remove."
+        )
+    store.replace_month_close_transactions(month, {kind: None})
+    return build_preview(
+        workbook_path, store, confirmed_transfers, month, portfolio_snapshot
+    )

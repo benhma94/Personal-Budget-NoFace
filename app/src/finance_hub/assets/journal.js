@@ -1064,7 +1064,7 @@ function renderCloseCard(kind){
       ${stat('Ending balance',money(row.ending_balance))}
       ${stat('Adjustment',row.adjustment==null?money(row.adjustment):signedMoney(row.adjustment),signClass(row.adjustment))}
     </div>
-    <div class="close-entry ${input.enabled?'':'muted'}">${entryText}${row.staged?' <span class="nf-badge nf-badge--gain">Staged</span>':''}</div>
+    <div class="close-entry ${input.enabled?'':'muted'}">${entryText}${row.staged?` <span class="nf-badge nf-badge--gain">Staged</span> <button type="button" class="close-remove nf-btn nf-btn--sm" data-kind="${kind}" aria-label="Remove the staged ${esc(row.label)} adjustment">Remove</button>`:''}</div>
   </section>`;
 }
 
@@ -1135,6 +1135,18 @@ function wireClose(){
       await render();
     }catch(error){toast(error.message,false)}
   });
+  // Removing drops only the staged (unposted) row, so it works even while blockers stop staging.
+  $$('.close-remove').forEach(btn=>btn.addEventListener('click',async()=>{
+    const kind=btn.dataset.kind, label=State.closeData.reconciliations[kind].label;
+    try{
+      State.closeData=await api('POST','/api/month-close/remove',{month:State.closeMonth,kind});
+      setCloseInputsFromData();
+      State.preview=null;
+      await loadTransactions();
+      await render();
+      toast(`Removed the staged ${label} adjustment`,true);
+    }catch(error){toast(error.message,false)}
+  }));
   $('#close-stage').addEventListener('click',async()=>{
     try{
       const payload=readClosePayload();
